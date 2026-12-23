@@ -1,6 +1,6 @@
 # Retrieval checks
 
-Local measurements on September 9, 2026 support vector weight 2 for Guru. Other applications keep the default weight 1 until their own cases justify a change. The engine remains shared.
+Guru uses vector weight 2. Other applications use the default weight 1. The September 9 comparison changed both vector weight and phrase priority, so it measures their combined effect.
 
 ## Changes
 
@@ -23,7 +23,7 @@ The larger library remains difficult. These gains do not establish good answer c
 
 On the deployed copy, 78/163 expected spans appeared in the old 700-character prefix. The focused excerpt exposed 102/163, with 39 gains and 15 losses. This counts all gold passages, including ones search missed. Within retrieved candidates, expected-span visibility rose from 32/163 to 42/163. No composed answers were scored.
 
-The original 151 cases contain 10 hand-written cases and 141 generated cases. Eight ranking variants were compared on a fixed 72-case development split. The chosen vector weight improved top-five hits on the original 79-case holdout from 18 to 20 in the reference library. Twelve reader-style cases were then added and checked against their stated books. Their explicit holdout assignment takes precedence over the hash split. These exposed cases should not be treated as fresh holdout data for later tuning.
+The original 151 cases contain 10 hand-written cases and 141 generated cases. Eight ranking variants were compared on a fixed 72-case development split. The chosen vector weight improved top-five hits on the original 79-case holdout from 18 to 20 in the reference library. Twelve reader-style cases were then added and checked against their stated books. Their explicit holdout assignment takes precedence over the hash split. Including those 12 cases, the recorded top-five holdout counts rose from 21/91 to 23/91 in the reference library and from 8/91 to 11/91 in the deployed copy. All 91 holdout outcomes have now been inspected. Freeze a fresh set of reader questions before choosing another ranking variant.
 
 [eval/results/retrieval-2026-09-09.json](eval/results/retrieval-2026-09-09.json) records the configuration and dataset fingerprints. It includes the engine file hash and both search-index hashes. Measurements used Node 26.7.0 on isolated database copies. Tests also run on Node 24 in CI. No provider evaluation calls were made.
 
