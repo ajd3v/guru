@@ -28,7 +28,7 @@ try {
   const query = 'Where is the "silver lantern"?';
   const [vector] = await embed([query], "query");
   const fixtures = [
-    { text: "A silver lantern stands beside the gate.", vector: new Float32Array(vector.map((v) => -v)) },
+    { text: "A silver lantern stands beside the gate. A nai\u0308ve reader stops.", vector: new Float32Array(vector.map((v) => -v)) },
     { text: "A silver bell hangs where the lantern was kept.", vector },
   ];
   for (const [index, fixture] of fixtures.entries()) {
@@ -45,6 +45,11 @@ try {
   db.prepare("insert into chunks_vec(rowid,embedding) values (3,?)").run(Buffer.from(vector.buffer));
   assert.equal((await search(db, query, 5))[0].id, 1, "an explicit exact phrase takes precedence over the paraphrase");
   assert((await search(db, query, 5)).find((h) => h.id === 3)!.score < 1, "generated index context cannot earn literal source priority");
+  for (const phrase of ['"naïve reader"', '"nai\u0308ve reader"']) {
+    const hits = await search(db, phrase, 5);
+    assert(hits.find((h) => h.id === 1)!.score > 1, "equivalent Unicode spellings receive literal priority");
+  }
+  assert((await search(db, '"naive reader"', 5)).find((h) => h.id === 1)!.score < 1, "distinct spellings retain their accents");
   assert.deepEqual(
     await search(db, query, 5, { literalQuery: "Where is the light?" }),
     await search(db, query, 5, { exactPhrases: false }),

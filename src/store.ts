@@ -283,10 +283,13 @@ export async function addBook(
   })();
 }
 
+function searchWords(text: string): string[] {
+  return text.toLowerCase().normalize("NFC").match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [];
+}
+
 /** FTS5 treats punctuation and AND/OR/NEAR as syntax. Quote every token, OR them together. */
 function ftsQuery(q: string) {
-  const tokens = q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
-  return tokens.map((t) => `"${t}"`).join(" OR ");
+  return searchWords(q).map((t) => `"${t}"`).join(" OR ");
 }
 
 /** Number of passages passed to the reranker. Larger sets need more model calls. */
@@ -340,7 +343,7 @@ export async function search(db: Database.Database, query: string, k = CANDIDATE
   // Quotation marks express a literal phrase lookup. Keep exact matches ahead of paraphrases.
   if (options.exactPhrases !== false) {
     const phrases = [...(options.literalQuery ?? query).matchAll(/["\u201c]([^"\u201d\n]+)["\u201d]/g)]
-      .map((m) => m[1].toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((words) => words.length >= 2);
+      .map((m) => searchWords(m[1])).filter((words) => words.length >= 2);
     if (phrases.length) {
       const phraseQuery = phrases.map((words) => `"${words.join(" ")}"`).join(" AND ");
       const exact = db.prepare(keyword).iterate(phraseQuery, ...(books ?? [])) as Iterable<{ id: number }>;
@@ -349,7 +352,7 @@ export async function search(db: Database.Database, query: string, k = CANDIDATE
       for (const { id } of exact) {
         // The search index may include generated context. Literal priority requires source words.
         const row = source.get(id) as { text: string } | undefined;
-        const words = ` ${(row?.text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(" ")} `;
+        const words = ` ${searchWords(row?.text ?? "").join(" ")} `;
         if (!phrases.every((phrase) => words.includes(` ${phrase.join(" ")} `))) continue;
         scores.set(id, 1 + 1 / (RRF_K + ++rank));
         if (rank === k) break;
