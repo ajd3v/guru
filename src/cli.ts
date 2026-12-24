@@ -142,6 +142,11 @@ async function ask(query: string, selection?: string) {
 async function worker() {
   const queue = openJobs();
   const stale = requeueStale(queue);
+  if (existsSync("/run/guru")) {
+    const tick = () => writeFileSync("/run/guru/worker.ready", String(process.pid));
+    tick();
+    setInterval(tick, 15000).unref();
+  }
   if (stale) console.error(`requeued ${stale} job(s) left running by a previous worker`);
 
   for (;;) {

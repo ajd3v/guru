@@ -39,8 +39,11 @@ RUN node -e "const {embed}=await import('./'+process.env.GURU_ENGINE_DIR+'/src/e
 ENV NODE_ENV=production PORT=8080
 EXPOSE 8080
 
-RUN mkdir -p /app/data /app/.cache && chown -R node:node /app/data /app/.cache
+RUN mkdir -p /app/data /app/.cache && chown -R node:node /app/data /app/.cache \
+    && install -d -m 0700 -o node -g node /run/guru
 USER node
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120m \
+    CMD node "$GURU_ENGINE_DIR/deploy/healthcheck.mjs"
 
 # `serve` and `worker` are the two roles; the entrypoint builds the starter library once.
 ENTRYPOINT ["sh", "-c", "exec \"$GURU_ENGINE_DIR/deploy/entrypoint.sh\" \"$@\"", "guru"]
