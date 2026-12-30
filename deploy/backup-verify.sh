@@ -36,4 +36,6 @@ cp "$SCRIPT_DIR/verify-snapshot.cjs" "$WORK/verify.cjs"
 
 # NODE_PATH because require() resolves from the script's own directory, and the script is
 # mounted at /r while better-sqlite3 lives in /app/node_modules.
-docker run --rm --network none --user "$(id -u):$(id -g)" -v "$WORK:/r:ro" -e NODE_PATH=/app/node_modules "$IMAGE" node /r/verify.cjs
+# --user because mktemp makes a directory only this account can read. --entrypoint because the
+# image's own entrypoint prepares a server, which this account is not allowed to do.
+docker run --rm --network none --user "$(id -u):$(id -g)" --entrypoint node -v "$WORK:/r:ro" -e NODE_PATH=/app/node_modules "$IMAGE" /r/verify.cjs
