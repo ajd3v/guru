@@ -1,7 +1,7 @@
 // What an Ask costs, and what it blocks, when the model endpoint fails or stops answering.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -16,6 +16,7 @@ await addBook(starter, { title: "Notebook", author: "Writer", source: "notebook.
 starter.pragma("wal_checkpoint(TRUNCATE)");
 starter.close();
 
+const uploads = join(directory, "uploads");
 let mode: "ok" | "fail" | "hang" = "ok";
 let hanging = 0;
 const model = createServer(async (req, res) => {
@@ -38,7 +39,7 @@ const server = spawn(process.execPath, ["src/server.ts"], { stdio: "ignore", env
   GURU_USER_DIR: join(directory, "users"), GURU_LOG_DB: join(directory, "log.db"), GURU_JOBS_DB: join(directory, "jobs.db"),
   GURU_SINGLE_USER: "reader", GURU_BASIC_AUTH: "reader:pw", GURU_GUEST: "guest", GURU_PROVIDER: "openai",
   OPENAI_BASE_URL: `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1`, OPENAI_API_KEY: "stub",
-  GURU_MODEL_TIMEOUT_MS: String(TIMEOUT),
+  GURU_MODEL_TIMEOUT_MS: String(TIMEOUT), GURU_MAX_UPLOAD: "1000", GURU_UPLOADS: uploads,
 } });
 const until = async (done: () => boolean | Promise<boolean>, ms: number, what: string) => {
   for (const end = Date.now() + ms; !(await done());) {
@@ -89,7 +90,21 @@ try {
   const stalled = await ask("text/html", AbortSignal.timeout(TIMEOUT * 2));
   assert.equal(stalled.status, 502);
   assert.deepEqual(spent(), [3, 3], "a stalled answer costs nothing");
+  const outcomes = (log.prepare("select outcome from log where event = 'ask' order by rowid").all() as { outcome: string | null }[]).map((r) => r.outcome);
+  assert.deepEqual(outcomes, ["answered", "failed", "failed", "left", "answered", "failed"], "the operator can tell a failure from an answer");
   log.close();
+
+  // Only a file over the limit is called too large. A full or missing disk is not the reader's doing.
+  const upload = (bytes: number) => fetch(`${base}/upload?name=book.pdf`, { method: "PUT", headers: { authorization: `Basic ${Buffer.from("reader:pw").toString("base64")}` }, body: Buffer.alloc(bytes) });
+  assert.equal((await upload(100)).status, 202);
+  const large = await upload(2000);
+  assert.equal(large.status, 413);
+  assert.match(await large.text(), /too large/);
+  rmSync(uploads, { recursive: true, force: true });
+  writeFileSync(uploads, "not a directory");
+  const broken = await upload(100);
+  assert.equal(broken.status, 500);
+  assert.match(await broken.text(), /could not be saved/);
   console.log("failed and abandoned Ask tests ok");
 } finally {
   server.kill(); model.close(); model.closeAllConnections();

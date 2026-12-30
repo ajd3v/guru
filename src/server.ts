@@ -1653,9 +1653,11 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
         await rm(dest, { force: true });
         return text(409, "Upload was cancelled.");
       }
-    } catch {
+    } catch (error) {
       jobs.prepare("delete from jobs where id = ? and path = ? and state = 'receiving'").run(id, dest);
-      return text(413, "That file is too large.");
+      if (error instanceof Error && error.message === "too large") return text(413, "That file is too large.");
+      console.error("Upload failed:", error instanceof Error ? error.message : "unknown error");
+      return text(500, "That file could not be saved. Try again.");
     }
     return text(202, "Queued. It will appear in your library shortly.");
   }
@@ -1753,6 +1755,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
   let chosen: LibraryBook[] = [];
   let lock: string | undefined;
   let refund: (() => string) | undefined;
+  let logId: ReturnType<typeof logEvent>;
   // A reader who leaves takes their model calls with them, which also frees their place.
   const leaving = new AbortController();
   res.on("close", () => { if (!res.writableFinished) leaving.abort(); });
@@ -1777,7 +1780,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
       return send(429, page(`<p>${reason} Your allowance renews at 00:00 UTC. Find and source reading are still available.</p>`, allowanceText(reservation.allowance), choice));
     }
     if (reservation) refund = () => allowanceText(refundAsk(logdb, buckets));
-    const logId = logEvent(user, "ask", loggedQuestion(query, chosen));
+    logId = logEvent(user, "ask", loggedQuestion(query, chosen));
     recordAsk(db);
 
     /**
@@ -1853,6 +1856,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
     res.end();
   } catch (err) {
     if (err instanceof BookSelectionError) return send(400, page(`<p>${escape(err.message)}</p>`, "", { books: listBooks(db) }));
+    logOutcome(logId, leaving.signal.aborted ? "left" : "failed");
     if (leaving.signal.aborted) return;
     // The pipeline calls an upstream model. A failure there is not the reader's fault and
     // must not render as an unsourced answer, so it is reported as a failure.
