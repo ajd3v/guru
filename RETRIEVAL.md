@@ -57,3 +57,22 @@ These are conditional results for a reader who chooses the book. The questions w
 ```sh
 GURU_NO_DOTENV=1 GURU_DB=/path/to/isolated/library.db npm run eval:compare -- --source-cases eval/cases.sources.json --output /tmp/source-selection.json
 ```
+
+## Full answers, December 30
+
+The first runs of the complete Ask path used the 127-book starter library through DeepInfra. Each model answered the same 30 holdout questions and 6 questions the library cannot answer. All 1,294 quotations, counting the search comparison below, matched their source and citation.
+
+| Model | Answered | Expected passage quoted | Unsupported questions refused | Median seconds |
+| --- | --- | --- | --- | --- |
+| V4.1-Flash (default) | 30/30 | 12/30 | 6/6 | 9.6 |
+| V4.1-Flash-1214, reasoning off | 30/30 | 10/30 | 6/6 | 7.7 |
+| V4.1-Flash-1017 | 28/30 | 9/30 | 6/6 | 8.3 |
+| V4-Flash-0731 | 30/30 | 12/30 | 5/6 | 9.7 |
+
+The default stays. One run of 30 questions cannot separate 12 from 10. V4.1-Flash-1214 reasons by default, which used up the token limits and left 16 of its first 18 answers empty. It needs `reasoning_effort` set to `none`, which the engine does not send.
+
+Quoting the one expected passage is a strict test. An answer built from another relevant passage counts as a miss. Readers have not reviewed these answers.
+
+On 30 development questions with the same expansions, the experimental paired method found the expected passage in its candidates 10 times against 13 for the current method, and answered one unsupported question. It stays off.
+
+Follow-up questions were compared with and without the conversation in the ranking step. Without it, 3 of 12 were refused. With it none were, and one of those three answers was still poor. Six unsupported questions were refused both ways.
