@@ -25,7 +25,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { bookPdf, BookSelectionError, cite, libraryPath, listBooks, recordAsk, search, selectedBook, userLibrary, type Hit, type LibraryBook } from "./store.ts";
-import { ask, plainDashes } from "./llm.ts";
+import { ask, plainDashes, requestSignal } from "./llm.ts";
 import { accountSeed, allowanceText, initAllowances, readAllowance, reserveAsk, INITIAL_ASKS, DAILY_ASKS, type Bucket } from "./quota.ts";
 import { retrieveQuestion } from "./retrieval.ts";
 import { bookLink, browseBook, detailsFor, picker, selection } from "./library.ts";
@@ -1740,6 +1740,9 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
   const db = userLibrary(user);
   let chosen: LibraryBook[] = [];
   let lock: string | undefined;
+  // A reader who leaves takes their model calls with them, which also frees their place.
+  const leaving = new AbortController();
+  res.on("close", () => { if (!res.writableFinished) leaving.abort(); });
   const choice: SourceChoice = { books: [] };
   try {
     choice.books = listBooks(db);
@@ -1784,7 +1787,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
 
     emit("quota", { text: reservation ? allowanceText(reservation.allowance) : ownerAllowance });
     emit("stage", { text: "searching your library" });
-    const retrieval = await retrieveQuestion(db, query, { bookIds: chosen.length ? chosen.map((b) => b.id) : undefined, history });
+    const retrieval = await requestSignal.run(leaving.signal, () => retrieveQuestion(db, query, { bookIds: chosen.length ? chosen.map((b) => b.id) : undefined, history }));
     const hits = retrieval.hits;
     if (!hits.length) {
       logOutcome(logId, "no passages");
@@ -1802,7 +1805,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
       `<ul class="shelf">${sources}</ul></details>`;
     emit("passages", { text: `reading ${hits.length} passage${hits.length > 1 ? "s" : ""}` });
 
-    const { answer, synopsis, dropped, declined, passages } = await ask(query, hits, {
+    const { answer, synopsis, dropped, declined, passages } = await requestSignal.run(leaving.signal, () => ask(query, hits, {
       history,
       onPassage: (p) => {
         if (streaming) {
@@ -1811,7 +1814,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
           });
         }
       },
-    });
+    }));
     logOutcome(logId, declined ? "declined" : passages.length ? "answered" : "ungrounded");
     // A decline means nothing retrieved bore on the question, so listing what was read under
     // "Passages consulted" would claim a relevance the answer just denied.
@@ -1836,6 +1839,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
     res.end();
   } catch (err) {
     if (err instanceof BookSelectionError) return send(400, page(`<p>${escape(err.message)}</p>`, "", { books: listBooks(db) }));
+    if (leaving.signal.aborted) return;
     // The pipeline calls an upstream model. A failure there is not the reader's fault and
     // must not render as an unsourced answer, so it is reported as a failure.
     console.error(err);

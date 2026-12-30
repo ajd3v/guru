@@ -2,6 +2,7 @@ import { profile, broaden } from "./profile.ts";
 export { broaden } from "./profile.ts";
 import { excerpt } from "./excerpt.ts";
 import Anthropic from "@anthropic-ai/sdk";
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Chunk, Hit } from "./store.ts";
 import { cite } from "./store.ts";
 
@@ -82,6 +83,17 @@ let client: Anthropic;
 // A local router usually wants no key; the SDK refuses to construct without one.
 const anthropic = () => (client ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY || "local" }));
 
+/** Cancels every model call made on behalf of one request, such as when its reader leaves. */
+export const requestSignal = new AsyncLocalStorage<AbortSignal>();
+// Generous, because a model on the reader's own machine can be slow and still be working.
+const MODEL_TIMEOUT_MS = Number(process.env.GURU_MODEL_TIMEOUT_MS || 120_000);
+if (!Number.isSafeInteger(MODEL_TIMEOUT_MS) || MODEL_TIMEOUT_MS < 1) throw new Error("GURU_MODEL_TIMEOUT_MS must be a positive integer");
+function callSignal() {
+  const timeout = AbortSignal.timeout(MODEL_TIMEOUT_MS);
+  const request = requestSignal.getStore();
+  return request ? AbortSignal.any([timeout, request]) : timeout;
+}
+
 type CompleteParams = Omit<Anthropic.MessageStreamParams, "stream">;
 
 /**
@@ -132,6 +144,7 @@ async function completeOpenAi(params: CompleteParams): Promise<string> {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
     body: JSON.stringify(toOpenAiBody(params)),
+    signal: callSignal(),
   });
   if (!res.ok) {
     // Include the body: these endpoints put the real reason (bad model id, quota)
@@ -166,7 +179,7 @@ export function pickContent(text: string) {
  */
 export async function complete(params: CompleteParams) {
   if (config().provider === "openai") return completeOpenAi(params);
-  const message = await anthropic().messages.stream(params).finalMessage();
+  const message = await anthropic().messages.stream(params, { signal: callSignal() }).finalMessage();
   return message.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
     .map((b) => b.text)
