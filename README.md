@@ -169,7 +169,8 @@ install -m644 deploy/snapshot.cjs deploy/verify-snapshot.cjs /home/deploy/
 
 `deploy/backup-verify.sh` restores the newest archive into a throwaway directory, runs SQLite's
 integrity check on every database and reads a chunk of text back out. Run it monthly. A backup
-nobody has restored is a file, not a backup.
+nobody has restored is a file, not a backup. Set `GURU_ALERT` in `~/.guru-backup.env` to a
+command that takes one message, and a failed check will run it.
 
 **A local snapshot is half a backup.** It covers the losses that actually happen, someone types
 DELETE into the delete box, a deploy goes wrong, a file is corrupted. It does not cover the disk

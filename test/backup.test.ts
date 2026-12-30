@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -24,5 +24,23 @@ try {
   rmSync(file);
   const failed = spawnSync(process.execPath, ["deploy/snapshot.cjs"], { env: { ...env, GURU_STAGE: join(root, "missing") } });
   assert.notEqual(failed.status, 0, "a queue missing its source must not become a successful backup");
+  // A check that fails where nobody looks is no check. Any failure runs the alert command, once.
+  const bin = join(root, "bin"); mkdirSync(bin);
+  writeFileSync(join(bin, "docker"), '#!/bin/sh\ncase "$1" in ps) echo guru-app;; inspect) echo image;; run) exit "$RUN_STATUS";; esac\n', { mode: 0o755 });
+  const alerts = join(root, "alerts.txt");
+  writeFileSync(join(bin, "alert"), `#!/bin/sh\nprintf '%s\\n' "$1" >> '${alerts}'\n`, { mode: 0o755 });
+  const archive = join(root, "guru-test.tar.gz");
+  execFileSync("tar", ["-czf", archive, "-C", root, "jobs.db"]);
+  const check = (status: string, file: string, alert = join(bin, "alert")) => spawnSync("bash", ["deploy/backup-verify.sh", file], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, RUN_STATUS: status, GURU_BACKUP_ENV: "/dev/null", GURU_ALERT: alert, TMPDIR: root } }).status;
+  const sent = () => existsSync(alerts) ? readFileSync(alerts, "utf8").trim().split("\n") : [];
+  assert.equal(check("0", archive), 0);
+  assert.deepEqual(sent(), [], "a passing restore stays quiet");
+  assert.equal(check("1", archive), 1);
+  assert.equal(sent().length, 1);
+  assert.match(sent()[0], /restore check failed.*guru-test\.tar\.gz/);
+  assert.equal(check("0", join(root, "gone.tar.gz")), 1);
+  assert.equal(sent().length, 2, "a missing archive is a failure too");
+  assert.equal(check("1", archive, ""), 1, "no alert command is still a plain failure");
+  assert.deepEqual(readdirSync(root).filter((name) => name.startsWith("tmp.")), [], "no restored copy is left behind");
 } finally { rmSync(root, { recursive: true, force: true }); }
 console.error("backup tests ok");

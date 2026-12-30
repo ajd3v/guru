@@ -17,7 +17,19 @@ BACKUP_ENV="${GURU_BACKUP_ENV:-$HOME/.guru-backup.env}"
 [ -f "$BACKUP_ENV" ] && . "$BACKUP_ENV"
 DIR="${GURU_BACKUP_DIR:-/home/deploy/backups}"
 
-ARCHIVE="${1:-$(ls -t "$DIR"/guru-*.tar.gz 2>/dev/null | head -1)}"
+WORK=""
+finish() {
+  local status=$?
+  [ -z "$WORK" ] || rm -rf "$WORK"
+  # Cron writes failures to a log nobody opens. GURU_ALERT is a command that takes one message.
+  if [ "$status" -ne 0 ] && [ -n "${GURU_ALERT:-}" ]; then
+    "$GURU_ALERT" "guru restore check failed for $(basename "${ARCHIVE:-no archive}"). The backup log has the reason." || echo "alert could not be sent" >&2
+  fi
+  exit "$status"
+}
+trap finish EXIT
+
+ARCHIVE="${1:-$(ls -t "$DIR"/guru-*.tar.gz 2>/dev/null | head -1 || true)}"
 [ -n "$ARCHIVE" ] && [ -f "$ARCHIVE" ] || { echo "no backup archive found in $DIR" >&2; exit 1; }
 
 APP="${GURU_CONTAINER:-$(docker ps --filter name=guru- --format '{{.Names}}' | head -1)}"
@@ -25,7 +37,6 @@ IMAGE=$(docker inspect "$APP" --format '{{.Config.Image}}' 2>/dev/null || echo "
 [ -n "$IMAGE" ] || { echo "guru image not found; is the app running?" >&2; exit 1; }
 
 WORK=$(mktemp -d)
-trap 'rm -rf "$WORK"' EXIT
 echo "restoring $(basename "$ARCHIVE") ($(du -h "$ARCHIVE" | cut -f1))"
 tar -xzf "$ARCHIVE" -C "$WORK"
 
