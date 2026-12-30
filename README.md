@@ -1,7 +1,7 @@
 # <img src="mark.svg" alt="" height="30"> guru
 
 Ask guru a question and it answers with exact quotations from 127 classic books of
-philosophy and scripture, each cited to the page it came from. The model never types a quote.
+philosophy and scripture, each cited to its page, or to its chapter when the edition has no page numbers. The model never types a quote.
 It picks sentences by id, the app copies their wording from the book, and anything that fails
 that check is removed before you see it. When the shelf has nothing on your question, it says
 so instead of making something up.
@@ -295,4 +295,4 @@ When `GURU_BACKUP_REMOTE` is configured, failed transfers return an error. Off-h
 recovery still needs a configured destination and a restore test using a downloaded
 archive. A local archive does not cover loss of the host.
 
-Ask gives each reader five initial requests. After those are used, two requests become available each day starting the following day at 00:00 UTC. Find and source reading are free. Guest limits use a signed browser cookie with a shared network ceiling. Explicit `GURU_OPERATORS` (or the configured `GURU_LIBRARIAN` fallback) have unlimited Ask access and retain library controls in demo mode.
+Ask gives each reader five initial requests. After those are used, five requests become available each day starting the following day at 00:00 UTC. A question whose answer fails is not counted. Find and source reading are free. Guest limits use a signed browser cookie with a shared network ceiling. Explicit `GURU_OPERATORS` (or the configured `GURU_LIBRARIAN` fallback) have unlimited Ask access and retain library controls in demo mode.
