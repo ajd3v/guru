@@ -959,6 +959,7 @@ ${profile.styles ? '<link rel="stylesheet" href="/theme.css">' : ""}
 ${guest && SHOWCASE?.suggestions?.length ? `<div class="suggest" role="group" aria-label="Questions to try">${SHOWCASE.suggestions.map((q) => `<button type="button" data-q="${escape(q)}">${escape(q)}</button>`).join("")}</div>` : ""}
 ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
 <p class="note meta" role="status">${escape(meta)}</p>
+<p id="progress" class="visually-hidden" role="status"></p>
 <div id="out"><div id="hist"></div>${body}</div>
 </main>
 <footer>
@@ -1010,6 +1011,9 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
     a.querySelector("h2").textContent = q;
     return a;
   };
+  // Answers arrive without a page load, so a screen reader has to be told. Announced as a
+  // short line rather than by marking the answers live, which would read every one aloud.
+  const say = (text) => { document.getElementById("progress").textContent = text; };
   let past = load();
   for (const p of past) hist.appendChild(entry(p.q, p.html));
 
@@ -1109,6 +1113,7 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
     // Mode toggle: Find retrieves passages with no model in the loop.
     if (isFind) {
       const cur = entry(q, '<p class="note waiting">searching the shelves</p>');
+      say("Searching the shelves.");
       hist.prepend(cur);
       form.q.value = "";
       try {
@@ -1123,13 +1128,16 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
         const d = await r.json();
         cur.innerHTML = "<h2></h2>" + d.html;
         cur.querySelector("h2").textContent = q;
+        const found = cur.querySelectorAll("blockquote").length;
+        say(found ? found + (found === 1 ? " passage found." : " passages found.") : "No passages found.");
         past.unshift({ q, html: d.html, t: Date.now() });
         save(past);
-      } catch { const w = cur.querySelector(".waiting"); if (w) w.textContent = "could not reach the server"; }
+      } catch { const w = cur.querySelector(".waiting"); if (w) w.textContent = "could not reach the server"; say("Could not reach the server."); }
       return;
     }
 
     const cur = entry(q, '<p class="note waiting">searching your library</p>');
+    say("Searching your library.");
     hist.prepend(cur);
     form.q.value = "";
     const waiting = () => cur.querySelector(".waiting");
@@ -1141,7 +1149,7 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
         headers: { accept: "text/event-stream", "content-type": "application/x-www-form-urlencoded" },
         body: payload,
       });
-    } catch { waiting().textContent = "could not reach the server"; return; }
+    } catch { waiting().textContent = "could not reach the server"; say("Could not reach the server."); return; }
 
     // The daily cap and an over-long question come back as ordinary status codes with a
     // whole page, so fall back to letting the browser render it.
@@ -1183,12 +1191,13 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
         if (name === "answer") {
           cur.innerHTML = "<h2></h2>" + data.html;
           cur.querySelector("h2").textContent = q;
+          say(cur.querySelector("blockquote") ? "Answer ready." : cur.querySelector("p:not(.note)")?.textContent || "Answer ready.");
           past.unshift({ q, html: data.html, t: Date.now() });
           save(past);
         }
       }
     }
-    if (waiting()) waiting().textContent = "the answer did not arrive";
+    if (waiting()) { waiting().textContent = "the answer did not arrive"; say("The answer did not arrive."); }
   });
 
   // The file is the whole request body, no multipart, so the server needs no parser for it.
@@ -1271,6 +1280,7 @@ if (process.argv.includes("--selfcheck")) {
   // History renders into its own container above the server-rendered body (the shelf), so
   // past answers stack without displacing it. The body must stay inside #out for the
   // non-JS POST path, which renders the whole answer server-side.
+  assert.match(PAGE(""), /<p id="progress" class="visually-hidden" role="status"><\/p>/, "arriving answers are announced");
   assert.match(PAGE("SHELF"), /<div id="out"><div id="hist"><\/div>SHELF<\/div>/);
   assert.match(PAGE(""), /localStorage/, "history lives in the reader's browser");
   assert.match(PAGE(""), /past\.slice\(0, 3\)\.reverse\(\)/, "a follow-up sends the conversation oldest first");
