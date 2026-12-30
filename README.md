@@ -55,9 +55,9 @@ npm install
 python -m venv .venv && .venv/bin/pip install -r ingest/requirements.txt
 cp .env.example .env                    # then add a model API key
 
-npm test                                # no API key needed, runs against stubs
+npm test                                # no API key needed, downloads the search model once (440 MB)
 
-node src/cli.ts starter --limit 5       # five books, ~3 minutes
+node src/cli.ts starter --limit 5       # five books, ~3 minutes after that
 node src/cli.ts ask "what is the self?"
 node src/cli.ts find "quieting a restless mind"
 node src/cli.ts books                  # IDs in the current library

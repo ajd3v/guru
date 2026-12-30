@@ -31,7 +31,7 @@ RUN python3 -m venv .venv && .venv/bin/pip install --no-cache-dir -r /tmp/requir
 
 COPY . .
 
-# Bake the embedding model into the image. Left to first use it downloads ~100MB while a
+# Bake the embedding model into the image. Left to first use it downloads ~440MB while a
 # reader waits, and every replacement container pays it again.
 ENV TRANSFORMERS_CACHE=/app/.cache/huggingface HF_HOME=/app/.cache/huggingface
 RUN node -e "const {embed}=await import('./'+process.env.GURU_ENGINE_DIR+'/src/embed.ts'); await embed(['warm the model cache']); console.log('embedder cached');"

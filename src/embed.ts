@@ -49,10 +49,14 @@ const BATCH = 32;
 let extractor: Promise<any> | undefined;
 
 export async function embed(texts: string[], kind: "passage" | "query" = "passage") {
-  extractor ??= pipeline("feature-extraction", MODEL.id).catch((error) => {
-    extractor = undefined;
-    throw error;
-  });
+  if (!extractor) {
+    // A cached model loads in a second or two. Longer means a download, which looks like a hang.
+    const notice = setTimeout(() => console.error(`Loading the search model ${MODEL.id}. The first run downloads it, about 440 MB for the default, and keeps it.`), 4000);
+    extractor = pipeline("feature-extraction", MODEL.id).catch((error) => {
+      extractor = undefined;
+      throw error;
+    }).finally(() => clearTimeout(notice));
+  }
   const model = await extractor;
   const input = kind === "query" ? texts.map((t) => MODEL.queryPrefix + t) : texts;
 
