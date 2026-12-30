@@ -1488,7 +1488,8 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
   const ownerAllowance = "Owner access. Ask requests are unlimited.";
   const page = (html = "", meta = "", choice?: SourceChoice) => PAGE(html, librarian, guest, DEMO && !operator, meta, user, choice);
 
-  if (req.method === "GET" && req.url === "/") {
+  // Matched on the path, because shared links arrive with tracking parameters attached.
+  if (["GET", "HEAD"].includes(req.method ?? "") && requestPath === "/") {
     const db = userLibrary(user);
     const meta = operator ? ownerAllowance : allowanceText(readAllowance(logdb, allowanceBuckets(user, guest, device.id, clientAddress(req), db)[0]));
     const books = listBooks(db);

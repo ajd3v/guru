@@ -8,13 +8,14 @@
  * out. Those two pull in opposite directions and the whole design is where they meet, so a
  * regression in either one is silent without this.
  *
- * The model endpoint is deliberately unreachable. Every assertion here is about whether the
- * request got PAST the quota gate, which happens before any model call, so an allowed ask
- * failing at the network is the expected shape of "allowed" and costs nothing to run.
+ * The model endpoint is a local stub that always succeeds. A failed model call gives its
+ * question back, so an endpoint that refuses connections would never spend an allowance.
  */
 import assert from "node:assert";
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -27,6 +28,11 @@ const dir = mkdtempSync(join(tmpdir(), "guru-quota-"));
 const starter = open(join(dir, "starter.db"));
 starter.prepare("insert into books (id, title, author, source, paginated) values (1, 'Notebook', 'Writer', 'notebook.txt', 0)").run();
 starter.close();
+
+const model = createServer((_req, res) => {
+  res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: "stillness" } }] }));
+});
+await new Promise<void>((resolve) => model.listen(0, "127.0.0.1", resolve));
 
 const srv = spawn("node", ["src/server.ts"], {
   stdio: ["ignore", "ignore", "ignore"],
@@ -47,16 +53,16 @@ const srv = spawn("node", ["src/server.ts"], {
     GURU_GUEST: "guest",
     GURU_GUEST_DEVICES: String(DEVICES),
     GURU_TRUST_PROXY: "1",
-    // Port 9 is "discard" and undici refuses it outright, so an allowed ask fails instantly
-    // instead of waiting on a timeout.
     DEEPINFRA_API_KEY: "unused",
-    DEEPINFRA_BASE_URL: "http://127.0.0.1:9/v1",
+    DEEPINFRA_BASE_URL: `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1`,
   },
 });
 
 const base = `http://127.0.0.1:${PORT}`;
 const cleanup = () => {
   srv.kill();
+  model.close();
+  model.closeAllConnections();
   rmSync(dir, { recursive: true, force: true });
 };
 
@@ -96,6 +102,11 @@ try {
       })
     ).status;
   const spent = (s: number) => s === 429;
+
+  // Shared links arrive with tracking parameters, and link checkers send HEAD.
+  for (const [method, path, status] of [["GET", "/?fbclid=abc&utm_source=x", 200], ["HEAD", "/", 200], ["HEAD", "/?utm_source=x", 200], ["GET", "/nope", 404], ["GET", "/nope?utm_source=x", 404], ["POST", "/", 404]] as const) {
+    assert.equal((await fetch(base + path, { method })).status, status, `${method} ${path}`);
+  }
 
   const a = await browser();
   const b = await browser();
@@ -142,7 +153,11 @@ try {
   assert(spent(await signedAsk()), "signed-in sixth initial request refused");
   counters.prepare("update ask_allowance set trial_ended = '2000-01-01', day = '2000-01-01', daily_used = 0 where key = 'reader:reader'").run();
   const simultaneous = await Promise.all(Array.from({ length: 8 }, signedAsk));
-  assert.equal(simultaneous.filter((code) => !spent(code)).length, 5, "parallel requests reserve only five daily slots");
+  // One answer at a time per reader, so some of these wait their turn. None may add a slot.
+  let accepted = simultaneous.filter((code) => !spent(code)).length;
+  assert(accepted >= 1 && accepted <= 5, "parallel requests never exceed the daily slots");
+  while (!spent(await signedAsk())) accepted++;
+  assert.equal(accepted, 5, "parallel and later requests share exactly five daily slots");
   const ownerAuth = { authorization: 'Basic ' + Buffer.from('owner:ownerpw').toString('base64') };
   const ownerHome = await (await fetch(base + '/', { headers: ownerAuth })).text();
   assert.match(ownerHome, /Owner access. Ask requests are unlimited/);
