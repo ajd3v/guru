@@ -3,7 +3,7 @@
 // Run: node test/openai.test.ts
 import { createServer } from "node:http";
 import assert from "node:assert";
-import { _resetLlmConfig, complete, generationModel, expandQuery, pickContent, resolveProvider, toOpenAiBody } from "../src/llm.ts";
+import { _resetLlmConfig, complete, generationModel, expandQuery, pickContent, rerank, resolveProvider, toOpenAiBody } from "../src/llm.ts";
 
 // --- provider selection --------------------------------------------------
 
@@ -126,6 +126,18 @@ assert.equal(seen.at(-1).body.model, "deepseek-ai/DeepSeek-V4.1-Flash", "empty o
 delete process.env.GURU_ANSWER_MODEL;
 delete process.env.GURU_PIPELINE_MODEL;
 _resetLlmConfig();
+
+// A follow-up such as "does he agree?" means nothing alone, so ranking has to see what came
+// before it. Without that, real follow-ups were judged irrelevant and refused.
+{
+  const hits = Array.from({ length: 25 }, (_, id) => ({ id, chunk_id: id, text: `Passage ${id}.`, page_start: 1, page_end: 1, title: "T", author: "A", paginated: 1, score: 1 }));
+  seen.length = 0;
+  await rerank("Does he agree?", hits, 5, [{ q: "What does Emerson say?", a: "Trust yourself." }]);
+  assert(seen.length >= 2 && seen.every((s) => /Reader: What does Emerson say\?\nAnswer: Trust yourself\./.test(s.body.messages[0].content)), "every ranking call sees the conversation");
+  seen.length = 0;
+  await rerank("What is the soul?", hits.slice(0, 2));
+  assert(seen[0].body.messages[0].content.startsWith("Question: What is the soul?"), "a first question is ranked exactly as before");
+}
 
 // A gateway that appends an SSE terminator to a NON-streaming reply. 9router does this, and
 // res.json() threw on it, turning a perfectly good answer into "Something failed upstream".

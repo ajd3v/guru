@@ -241,15 +241,12 @@ export type Turn = { q: string; a?: string };
  * source's own register is what closes the gap. The question is kept alongside so exact
  * phrasings still match on BM25.
  */
+const conversation = (history?: Turn[]) => history?.length
+  ? "Recent conversation:\n" + history.slice(-3).map((t) => `Reader: ${t.q}${t.a ? `\nAnswer: ${t.a}` : ""}`).join("\n") + "\n\n"
+  : "";
+
 export async function expandQuery(query: string, history?: Turn[]) {
-  const context = history?.length
-    ? "Recent conversation:\n" +
-      history
-        .slice(-3)
-        .map((t) => `Reader: ${t.q}${t.a ? `\nAnswer: ${t.a}` : ""}`)
-        .join("\n") +
-      "\n\n"
-    : "";
+  const context = conversation(history);
   const hypothetical = await complete({
     model: config().pipeline,
     max_tokens: 200,
@@ -294,7 +291,7 @@ export const stats = { rerankCalls: 0, rerankFallbacks: 0, rerankNone: 0 };
  *
  * A local cross-encoder (bge-reranker-base) was tried here and reverted; see SPEC.md.
  */
-export async function rerank(query: string, hits: Hit[], k = 5): Promise<Hit[]> {
+export async function rerank(query: string, hits: Hit[], k = 5, history?: Turn[]): Promise<Hit[]> {
   // A lone candidate still needs a relevance decision.
   if (!hits.length) return hits;
 
@@ -303,19 +300,19 @@ export async function rerank(query: string, hits: Hit[], k = 5): Promise<Hit[]> 
     for (let i = 0; i < hits.length; i += RERANK_BATCH) {
       batches.push(hits.slice(i, i + RERANK_BATCH));
     }
-    const survivors = (await Promise.all(batches.map((b) => rerankOne(query, b, k)))).flat();
+    const survivors = (await Promise.all(batches.map((b) => rerankOne(query, b, k, history)))).flat();
     // Judged again together, always, not only when they overflow k. A batch sees its own
     // twenty and nothing else, so a batch holding nothing but near-misses returns the best of
     // a bad set rather than none of them: asked "skeet?", two batches answered NONE and the
     // third picked five passages about clay pots, and because five fitted in k those five
     // were never looked at again. This pass is the only place anything sees what actually
     // came back, which makes it the only place the floor can apply to the whole result.
-    return survivors.length ? rerankOne(query, survivors, k) : survivors;
+    return survivors.length ? rerankOne(query, survivors, k, history) : survivors;
   }
-  return rerankOne(query, hits, k);
+  return rerankOne(query, hits, k, history);
 }
 
-async function rerankOne(query: string, hits: Hit[], k: number): Promise<Hit[]> {
+async function rerankOne(query: string, hits: Hit[], k: number, history?: Turn[]): Promise<Hit[]> {
   if (!hits.length) return hits;
   // Snippet length trades against candidate count for a fixed prompt budget.
   const snippet = Number(process.env.GURU_SNIPPET ?? 700);
@@ -332,6 +329,7 @@ async function rerankOne(query: string, hits: Hit[], k: number): Promise<Hit[]> 
       {
         role: "user",
         content:
+          (history?.length ? `${conversation(history)}Use the conversation only to work out what the question refers to.\n\n` : "") +
           `Question: ${query}\n\n${candidates}\n\n` +
           `Rank the candidates that actually help answer the question, best first. ` +
           `Judge by meaning, not shared wording: passages from different translations or ` +
@@ -603,14 +601,7 @@ export async function ask(
   const empty = { passages: [] as { text: string; hit: Hit }[], synopsis: "", regenerated: false, dropped: 0, invented: 0, rejected: 0 };
   const decline = { ...empty, answer: "No supporting passage was found for this question.", declined: true };
   if (!byId.size) return decline;
-  const historyText = options?.history?.length
-    ? "Recent conversation:\n" +
-      options.history
-        .slice(-3)
-        .map((t) => `Reader: ${t.q}${t.a ? `\nAnswer: ${t.a}` : ""}`)
-        .join("\n") +
-      "\n\n"
-    : "";
+  const historyText = conversation(options?.history);
   const rawDraft = await complete({
     model: config().answer,
     max_tokens: 2000,

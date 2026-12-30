@@ -38,7 +38,7 @@ export async function retrieveQuestion(db: Database.Database, query: string, opt
     const generated = await search(db, expanded, CANDIDATES, { literalQuery: query, bookIds });
     const candidates = options.method === "paired" ? fuseQueries([await search(db, broaden(query), CANDIDATES, { literalQuery: query, bookIds }), generated]) : generated;
     const searchMs = performance.now() - start;
-    const ranked = await rerank(query, candidates, scopes.length > 1 ? 3 : 5);
+    const ranked = await rerank(query, candidates, scopes.length > 1 ? 3 : 5, options.history);
     return { bookIds, candidates, ranked, searchMs, rerankMs: performance.now() - start - searchMs };
   }));
   const ranked = groups.flatMap((g) => g.ranked);
