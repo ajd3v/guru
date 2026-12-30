@@ -25,7 +25,7 @@ try {
   if (container.status !== 0) process.exitCode = 1;
   const render = spawnSync(process.execPath, ["test/render.test.ts"], { env, stdio: "inherit" });
   if (render.status !== 0) process.exitCode = 1;
-  for (const args of [["src/cli.ts", "selfcheck"], ["src/server.ts", "--selfcheck"], ["test/llm.test.ts"], ["test/openai.test.ts"], ["test/allowance.test.ts"], ["test/quota.test.ts"], ["test/ask-failure.test.ts"], ["test/profile.test.ts"], ["test/source.test.ts"], ["test/search.test.ts"], ["test/backup.test.ts"], ["test/source-files.test.ts"], ["test/reconcile.test.ts"]]) {
+  for (const args of [["src/cli.ts", "selfcheck"], ["src/server.ts", "--selfcheck"], ["test/llm.test.ts"], ["test/openai.test.ts"], ["test/allowance.test.ts"], ["test/quota.test.ts"], ["test/ask-failure.test.ts"], ["test/profile.test.ts"], ["test/source.test.ts"], ["test/search.test.ts"], ["test/backup.test.ts"], ["test/watch.test.ts"], ["test/source-files.test.ts"], ["test/reconcile.test.ts"]]) {
     const result = spawnSync(process.execPath, args, { env, stdio: "inherit" });
     if (result.status !== 0) process.exitCode = 1;
     if (process.exitCode) break;

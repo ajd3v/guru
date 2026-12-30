@@ -172,6 +172,10 @@ integrity check on every database and reads a chunk of text back out. Run it mon
 nobody has restored is a file, not a backup. Set `GURU_ALERT` in `~/.guru-backup.env` to a
 command that takes one message, and a failed check will run it.
 
+`deploy/watch.sh` uses the same command to report an outage of the site or of the model provider,
+once when it starts and once when it ends. Its header has the install steps. The provider check
+reads the account and the model list, so it costs nothing.
+
 **A local snapshot is half a backup.** It covers the losses that actually happen, someone types
 DELETE into the delete box, a deploy goes wrong, a file is corrupted. It does not cover the disk
 going away, because it is on that disk. Set `GURU_BACKUP_REMOTE` to an `rclone` remote and the
