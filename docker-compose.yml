@@ -65,6 +65,9 @@ services:
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/').then(r=>process.exit(r.status<500?0:1),()=>process.exit(1))"]
       interval: 30s
+      # A deploy removes the old container first, and the proxy sends nobody here until a probe
+      # passes. The server listens within a second, so the default 5s wait was most of the outage.
+      start_interval: 1s
       timeout: 10s
       # Only the very first boot embeds the corpus before the port opens: with no starter there
       # is nothing to answer with, and that is hours of CPU. A boot after starter/library.json
