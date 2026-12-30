@@ -1099,7 +1099,8 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
     const payload = new URLSearchParams({ q, book, mode: isFind ? "find" : "ask" });
     for (const option of document.getElementById("compare")?.selectedOptions || []) payload.append("compare", option.value);
     if (past.length) {
-      const recent = past.slice(0, 3).map((p) => ({ q: p.q, a: p.html ? p.html.replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 300) : "" }));
+      // Saved newest first. The model reads a conversation in the order it happened.
+      const recent = past.slice(0, 3).reverse().map((p) => ({ q: p.q, a: p.html ? p.html.replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim().slice(0, 300) : "" }));
       payload.set("history", JSON.stringify(recent));
     }
     if (!q) return;
@@ -1272,6 +1273,7 @@ if (process.argv.includes("--selfcheck")) {
   // non-JS POST path, which renders the whole answer server-side.
   assert.match(PAGE("SHELF"), /<div id="out"><div id="hist"><\/div>SHELF<\/div>/);
   assert.match(PAGE(""), /localStorage/, "history lives in the reader's browser");
+  assert.match(PAGE(""), /past\.slice\(0, 3\)\.reverse\(\)/, "a follow-up sends the conversation oldest first");
   assert.match(PAGE(""), /guru-history/, "history is namespaced to guru");
   // The eclipse replaced the old circle mark; the bead is the one vermilion on the sheet.
   assert.match(PAGE(""), /class="corona"/);
