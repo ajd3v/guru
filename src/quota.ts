@@ -40,6 +40,20 @@ export function reserveAsk(db: Database.Database, buckets: Bucket[], now = new D
     return { allowed: true, network: false, allowance: readAllowance(db, buckets[0], now) };
   }).immediate();
 }
+/** Give back one reserved request, for an answer that never came. Safe beside other requests in progress. */
+export function refundAsk(db: Database.Database, buckets: Bucket[], now = new Date()) {
+  return db.transaction(() => {
+    for (const bucket of buckets) {
+      const row = counter(db, bucket, now);
+      if (!row.used) continue;
+      const initial = row.used <= INITIAL_ASKS * (bucket.scale ?? 1);
+      db.prepare("update ask_allowance set used = ?, trial_ended = ?, daily_used = ? where key = ?").run(
+        row.used - 1, initial ? null : row.trial_ended, Math.max(0, row.daily_used - 1), bucket.key,
+      );
+    }
+    return readAllowance(db, buckets[0], now);
+  }).immediate();
+}
 /** Preserve usage recorded before this policy, including existing readers already past five. */
 export function accountSeed(library: Database.Database, now = new Date()): Partial<Counter> {
   const used = (library.prepare("select count(*) n from asks").get() as { n: number }).n;

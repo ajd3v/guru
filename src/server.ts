@@ -26,7 +26,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { bookPdf, BookSelectionError, cite, libraryPath, listBooks, recordAsk, search, selectedBook, userLibrary, type Hit, type LibraryBook } from "./store.ts";
 import { ask, plainDashes, requestSignal } from "./llm.ts";
-import { accountSeed, allowanceText, initAllowances, readAllowance, reserveAsk, INITIAL_ASKS, DAILY_ASKS, type Bucket } from "./quota.ts";
+import { accountSeed, allowanceText, initAllowances, readAllowance, reserveAsk, refundAsk, INITIAL_ASKS, DAILY_ASKS, type Bucket } from "./quota.ts";
 import { retrieveQuestion } from "./retrieval.ts";
 import { bookLink, browseBook, detailsFor, picker, selection } from "./library.ts";
 import { SourceChanged, sourceBook, sourceContext, streamPdf } from "./source.ts";
@@ -1740,6 +1740,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
   const db = userLibrary(user);
   let chosen: LibraryBook[] = [];
   let lock: string | undefined;
+  let refund: (() => string) | undefined;
   // A reader who leaves takes their model calls with them, which also frees their place.
   const leaving = new AbortController();
   res.on("close", () => { if (!res.writableFinished) leaving.abort(); });
@@ -1763,6 +1764,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
       const reason = reservation.network ? "This network has reached its request limit today." : "You have used your Ask allowance for today.";
       return send(429, page(`<p>${reason} Your allowance renews at 00:00 UTC. Find and source reading are still available.</p>`, allowanceText(reservation.allowance), choice));
     }
+    if (reservation) refund = () => allowanceText(refundAsk(logdb, buckets));
     const logId = logEvent(user, "ask", loggedQuestion(query, chosen));
     recordAsk(db);
 
@@ -1843,14 +1845,16 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
     // The pipeline calls an upstream model. A failure there is not the reader's fault and
     // must not render as an unsourced answer, so it is reported as a failure.
     console.error(err);
-    const failed = scopeNote(chosen) + "<p>Something failed upstream. Try again.</p>";
+    const allowance = refund?.();
+    const failed = scopeNote(chosen) + `<p>Something failed upstream. ${allowance ? "This question was not counted. " : ""}Try again.</p>`;
     // A stream that has already sent its headers cannot be given a status; it has to say so
     // in an event and close, or the reader watches a spinner that never resolves.
     if (res.headersSent) {
+      if (allowance) res.write(`event: quota\ndata: ${JSON.stringify({ text: allowance })}\n\n`);
       res.write(`event: answer\ndata: ${JSON.stringify({ html: failed })}\n\n`);
       res.end();
     } else {
-      send(502, page(failed, "", choice));
+      send(502, page(failed, allowance, choice));
     }
   } finally { db.close(); if (lock) inflight.delete(lock); }
 };

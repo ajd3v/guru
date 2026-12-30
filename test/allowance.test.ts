@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
-import { initAllowances, readAllowance, reserveAsk, accountSeed } from "../src/quota.ts";
+import { initAllowances, readAllowance, refundAsk, reserveAsk, accountSeed } from "../src/quota.ts";
 const db = new Database(":memory:"); initAllowances(db);
 const first = new Date("2026-09-16T23:50:00Z"), next = new Date("2026-09-17T00:00:00Z");
 const a = { key: "reader:a" };
@@ -18,6 +18,18 @@ const fresh = { key: "device:blocked" };
 assert.equal(reserveAsk(db, [fresh, network], first).network, true);
 assert.equal(readAllowance(db, fresh, first).remaining, 5, "network refusals do not consume personal allowance");
 assert.equal(readAllowance(db, network, next).remaining, 10);
+// A failed answer gives its question back, on either side of the initial allowance.
+const r = { key: "reader:refund" };
+for (let i = 0; i < 5; i++) assert(reserveAsk(db, [r], first).allowed);
+assert.equal(refundAsk(db, [r], first).remaining, 1, "the fifth initial request can be asked again the same day");
+assert(reserveAsk(db, [r], first).allowed);
+assert(!reserveAsk(db, [r], first).allowed, "and only once");
+for (let i = 0; i < 5; i++) assert(reserveAsk(db, [r], next).allowed);
+assert.deepEqual([refundAsk(db, [r], next).phase, readAllowance(db, r, next).remaining], ["daily", 1]);
+assert(reserveAsk(db, [r], next).allowed);
+assert(!reserveAsk(db, [r], next).allowed);
+const untouched = { key: "reader:untouched" };
+assert.equal(refundAsk(db, [untouched], first).remaining, 5, "a refund never adds to a full allowance");
 db.exec("create table asks (id integer primary key, at text); insert into asks(at) values ('2026-09-15'),('2026-09-15'),('2026-09-15'),('2026-09-15'),('2026-09-15'),('2026-09-16')");
 const legacy = { key: "reader:legacy", seed: accountSeed(db, first) };
 assert.equal(readAllowance(db, legacy, first).remaining, 4);
