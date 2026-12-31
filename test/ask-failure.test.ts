@@ -17,6 +17,12 @@ starter.pragma("wal_checkpoint(TRUNCATE)");
 starter.close();
 
 const uploads = join(directory, "uploads");
+// Question text older than 90 days goes. What happened and when stays, so usage can still be counted.
+const past = new Database(join(directory, "log.db"));
+past.exec("create table log (at text default (datetime('now')), user text, event text, q text)");
+for (const [days, q] of [[91, "an old private question"], [89, "a recent question"]] as const) past.prepare("insert into log (at, user, event, q) values (datetime('now', ?), 'guest', 'find', ?)").run(`-${days} days`, q);
+past.close();
+
 let mode: "ok" | "fail" | "hang" | "empty" = "ok";
 let hanging = 0;
 const model = createServer(async (req, res) => {
@@ -96,6 +102,8 @@ try {
   assert.equal(empty.status, 502);
   assert.match(await empty.text(), /not counted/);
   assert.deepEqual(spent(), [3, 3]);
+  assert.deepEqual(log.prepare("select event, q from log where event = 'find' order by at").all(), [{ event: "find", q: "" }, { event: "find", q: "a recent question" }]);
+  assert.match(await (await fetch(base)).text(), /for up to 90 days/, "the page says how long");
   const outcomes = (log.prepare("select outcome from log where event = 'ask' order by rowid").all() as { outcome: string | null }[]).map((r) => r.outcome);
   assert.deepEqual(outcomes, ["answered", "failed", "failed", "left", "answered", "failed", "failed"], "the operator can tell a failure from an answer");
   log.close();

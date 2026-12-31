@@ -350,6 +350,15 @@ const logOutcome = (event: { token: string; user: string } | undefined, outcome:
   try { logdb.prepare("update log set outcome = ? where event_key = ? and user = ?").run(outcome, event.token, event.user); } catch {}
 };
 const suspicious = (q: string) => /\b(ignore|disregard|forget)\b.{0,40}\b(instructions?|prompt|rules|above)\b|\bsystem prompt\b|\bjailbreak\b|<\/?(question|system)>/i.test(q) ? "steering" : "";
+const QUESTION_DAYS = 90;
+/** Blank old question text. The event and its time stay, so usage can still be counted. */
+const forgetQuestions = () => {
+  try { logdb.prepare("update log set q = '', flag = '' where q <> '' and at < datetime('now', ?)").run(`-${QUESTION_DAYS} days`); }
+  catch (error) { console.error("Old questions were not cleared:", error instanceof Error ? error.message : "unknown error"); }
+};
+logdb.pragma("secure_delete = on"); // Overwrite the text on disk as well.
+forgetQuestions();
+setInterval(forgetQuestions, 24 * 60 * 60 * 1000).unref();
 const failures = signInFailures();
 const inflight = new Set<string>();
 
@@ -965,7 +974,7 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
 <div id="out"><div id="hist"></div>${body}</div>
 </main>
 <footer>
-  <span class="note">${loggingEnabled(reader) ? "Questions are stored for operator review." : "Question logging is off."} Browser history stays on this device.</span>
+  <span class="note">${loggingEnabled(reader) ? `Questions are stored for up to ${QUESTION_DAYS} days for operator review.` : "Question logging is off."} Browser history stays on this device.</span>
   ${guest
     ? `<span class="note">You are reading as a guest, with ${INITIAL_ASKS} initial Ask requests, then ${DAILY_ASKS} per day from the following day. Find stays free.</span>`
     : demo ? `<span class="note">A fixed shelf, open to read and search.</span>` : ""}
@@ -1547,7 +1556,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
       } else return send(400, page("<p>Choose a history setting.</p>"));
     } else if (req.method !== "GET") return send(405, page("<p>Method not allowed.</p>"));
     return send(200, page(`${cleared ? '<p id="history-cleared">Question history cleared.</p>' : ""}<h2>Privacy and history</h2>
-      <p>Question logging is ${loggingEnabled(user) ? "on" : "off"}. When on, the operator can read your questions and source requests.</p>
+      <p>Question logging is ${loggingEnabled(user) ? "on" : "off"}. When on, the operator can read your questions and source requests for up to ${QUESTION_DAYS} days.</p>
       <form method="post" action="/privacy"><button name="logging" value="${loggingEnabled(user) ? "off" : "on"}">Turn logging ${loggingEnabled(user) ? "off" : "on"}</button></form>
       <p><a href="/privacy/export">Export question history</a></p>
       <form method="post" action="/privacy/clear"><label for="clear-history">Type CLEAR to delete question history</label><input id="clear-history" name="confirm" autocomplete="off"><button>Clear question history</button></form>
