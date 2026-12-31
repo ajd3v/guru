@@ -1128,6 +1128,8 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
     }
     if (!q) return;
     e.preventDefault();
+    // "Try again" should not mean typing it again.
+    const giveBack = () => { if (!form.q.value) form.q.value = q; };
 
     // Mode toggle: Find retrieves passages with no model in the loop.
     if (isFind) {
@@ -1151,7 +1153,7 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
         say(found ? found + (found === 1 ? " passage found." : " passages found.") : "No passages found.");
         past.unshift({ q, html: d.html, t: Date.now() });
         save(past);
-      } catch { const w = cur.querySelector(".waiting"); if (w) w.textContent = "could not reach the server"; say("Could not reach the server."); }
+      } catch { const w = cur.querySelector(".waiting"); if (w) w.textContent = "could not reach the server"; say("Could not reach the server."); giveBack(); }
       return;
     }
 
@@ -1168,7 +1170,7 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
         headers: { accept: "text/event-stream", "content-type": "application/x-www-form-urlencoded" },
         body: payload,
       });
-    } catch { waiting().textContent = "could not reach the server"; say("Could not reach the server."); return; }
+    } catch { waiting().textContent = "could not reach the server"; say("Could not reach the server."); giveBack(); return; }
 
     // The daily cap and an over-long question come back as ordinary status codes with a
     // whole page, so fall back to letting the browser render it.
@@ -1211,12 +1213,13 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
           cur.innerHTML = "<h2></h2>" + data.html;
           cur.querySelector("h2").textContent = q;
           say(cur.querySelector("blockquote") ? "Answer ready." : cur.querySelector("p:not(.note)")?.textContent || "Answer ready.");
-          past.unshift({ q, html: data.html, t: Date.now() });
-          save(past);
+          // A failure is not part of the conversation, so it is neither kept nor sent along later.
+          if (data.failed) giveBack();
+          else { past.unshift({ q, html: data.html, t: Date.now() }); save(past); }
         }
       }
     }
-    if (waiting()) { waiting().textContent = "the answer did not arrive"; say("The answer did not arrive."); }
+    if (waiting()) { waiting().textContent = "the answer did not arrive"; say("The answer did not arrive."); giveBack(); }
   });
 
   // The file is the whole request body, no multipart, so the server needs no parser for it.
@@ -1406,7 +1409,8 @@ export function redirectTarget(host: string | undefined, url: string | undefined
 const handleRequest = async (req: IncomingMessage, res: import("node:http").ServerResponse) => {
   res.setHeader("content-security-policy", CSP);
   res.setHeader("x-content-type-options", "nosniff");
-  res.setHeader("referrer-policy", "no-referrer");
+  // Not "no-referrer": browsers then send "Origin: null" with a plain form, which safeMutation refuses.
+  res.setHeader("referrer-policy", "same-origin");
   res.setHeader("cache-control", "private, no-store");
   if (process.env.NODE_ENV === "production") res.setHeader("strict-transport-security", "max-age=31536000");
   // Before anything else, including auth: an old host should not prompt for a password to
@@ -1894,7 +1898,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
     // in an event and close, or the reader watches a spinner that never resolves.
     if (res.headersSent) {
       if (allowance) res.write(`event: quota\ndata: ${JSON.stringify({ text: allowance })}\n\n`);
-      res.write(`event: answer\ndata: ${JSON.stringify({ html: failed })}\n\n`);
+      res.write(`event: answer\ndata: ${JSON.stringify({ html: failed, failed: true })}\n\n`);
       res.end();
     } else {
       send(502, page(failed, allowance, choice));

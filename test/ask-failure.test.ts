@@ -62,6 +62,10 @@ try {
   /** What the browser and its network have each spent. */
   const spent = () => (log.prepare("select used from ask_allowance where used > 0 order by key").all() as { used: number }[]).map((r) => r.used);
 
+  // Under "no-referrer" a browser sends "Origin: null" with every form, and the origin check then
+  // refuses the forms that need no script, such as clearing your history.
+  assert.equal((await fetch(base)).headers.get("referrer-policy"), "same-origin");
+
   const answered = await ask();
   assert.equal(answered.status, 200);
   assert.match(await answered.text(), /returns to the forest/);
@@ -74,6 +78,7 @@ try {
   assert.deepEqual(spent(), [1, 1], "a failed answer costs nothing");
   const stream = await (await ask("text/event-stream")).text();
   assert.match(stream, /not counted/);
+  assert.match(stream, /event: answer\ndata: .*"failed":true/, "the page can tell a failure from an answer, and give the question back");
   assert.match([...stream.matchAll(/event: quota\ndata: (.*)/g)].at(-1)![1], /4 of 5/, "the page shows the question given back");
   assert.deepEqual(spent(), [1, 1]);
 

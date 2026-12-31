@@ -48,7 +48,7 @@
       select.replaceChildren(...rows);
     });
     const status = document.getElementById('book-count');
-    if (status) status.textContent = count + ' matching books. Selected books stay visible.';
+    if (status) status.textContent = count + (count === 1 ? ' matching book.' : ' matching books.') + ' Selected books stay visible.';
   };
   for (const id of ['book-filter', 'tradition-filter', 'edition-filter']) document.getElementById(id)?.addEventListener('input', filter);
   const chunk = new URLSearchParams(location.search).get('chunk');
