@@ -71,6 +71,15 @@ The first runs of the complete Ask path used the 127-book starter library throug
 
 The default stays. One run of 30 questions cannot separate 12 from 10. V4.1-Flash-1214 reasons by default, which used up the token limits and left 16 of its first 18 answers empty. It needs `GURU_REASONING_EFFORT=none`.
 
+A second comparison on December 31 put the two closest models through 161 supported questions and the same 6 unsupported ones. All 2,152 quotations matched their source.
+
+| Model | Expected passage quoted | Declined | Unsupported refused | Median seconds | Dollars per question |
+| --- | --- | --- | --- | --- | --- |
+| V4.1-Flash (default) | 44/161 | 9 | 6/6 | 6.3 | 0.0026 |
+| V4.1-Flash-1214, reasoning off | 48/161 | 10 | 5/6 | 7.8 | 0.0018 |
+
+The gap in quoted passages is within chance (12 questions went one way, 16 the other). The speed order reversed from the first run, so neither model is reliably faster. The default stays, because the only clear gain is a fraction of a cent.
+
 Quoting the one expected passage is a strict test. An answer built from another relevant passage counts as a miss. Readers have not reviewed these answers.
 
 On 30 development questions with the same expansions, the experimental paired method found the expected passage in its candidates 10 times against 13 for the current method, and answered one unsupported question. It stays off.
