@@ -43,7 +43,7 @@ The profile requires its own evaluation paths. It never falls back to the engine
 | `assets/showcase.json` | Optional landing content for guests: an example answer and suggested questions. Generate it with `node eval/showcase.ts`. |
 | `styles`, `mark` | Optional application CSS and SVG files. These are trusted deployment files. |
 | `themeColor`, `backgroundColor` | Six-digit hex colors for the installed web app. |
-| `showControls`, `showQuota` | Show library controls or the remaining question count. Route permissions apply independently. |
+| `showControls` | Show library controls. Route permissions apply independently. `showQuota` is still accepted in a profile and does nothing, because the count is always shown. |
 | `cookieName`, `tokenNamespace`, `historyKey` | Names for session cookies and browser state. Defaults derive from `id`. |
 | `dailyReading` | Optional `{ "book": "Notebook", "label": "Today's reading", "timezone": "UTC" }`. Selects dated entries headed by an English month and day. |
 
