@@ -57,16 +57,9 @@ const MODELS =
     ? [process.env.GURU_ANSWER_MODEL ?? ""]
     : process.argv[modelsAt + 1].split(",").map((s) => s.trim());
 
-/** `ask` returns this when every quote failed verification. Distinct from a model decline. */
-const UNGROUNDED = "Your library has passages near this";
-
 const db = open(DB);
 const score = Object.fromEntries(
-  // `dropped` was one number covering two unrelated failures, and it hid three verifier bugs
-  // for most of this project's life: movements in it read as the model misbehaving when the
-  // checker was the thing at fault. Reported apart, `rejected` is ours to fix and `invented`
-  // is the model's, and only the first should ever be zero.
-  MODELS.map((m) => [m, { gold: 0, answered: 0, declined: 0, ungrounded: 0, invented: 0, rejected: 0 }]),
+  MODELS.map((m) => [m, { gold: 0, answered: 0, declined: 0, ungrounded: 0, invented: 0 }]),
 );
 let eligible = 0;
 const notes: string[] = [];
@@ -120,7 +113,6 @@ for (const c of frozen) {
     const quotes = quotesOf(result.answer);
     const s = score[model];
     s.invented += result.invented;
-    s.rejected += result.rejected;
 
     if (quotes.length) {
       s.answered++;
@@ -130,9 +122,8 @@ for (const c of frozen) {
     }
 
     // Two very different failures, and lumping them together hides which to fix. A decline
-    // is the model's judgement about passages it was shown. Ungrounded means it answered and
-    // every quote failed verification, which should be near-impossible: the quoted text is
-    // spliced from those same passages, so it is a bug rather than a judgement call.
+    // is the model's judgement about passages it was shown. Ungrounded means it answered
+    // without citing a sentence it was given.
     const ungrounded = !result.declined && !quotes.length;
     if (ungrounded) s.ungrounded++;
     else s.declined++;
@@ -144,7 +135,7 @@ for (const c of frozen) {
 
 const pct = (n: number) => (eligible ? `${((n / eligible) * 100).toFixed(0)}%` : "n/a");
 console.log(`\n${eligible} cases where retrieval supplied the answer, identical passages throughout\n`);
-console.log(`${"model".padEnd(30)} ${"cited gold".padEnd(12)} ${"declined".padEnd(10)} ${"ungrounded".padEnd(11)} ${"rejected".padEnd(9)} invented`);
+console.log(`${"model".padEnd(30)} ${"cited gold".padEnd(12)} ${"declined".padEnd(10)} ${"ungrounded".padEnd(11)} invented`);
 for (const m of MODELS) {
   const s = score[m];
   console.log(
@@ -153,9 +144,8 @@ for (const m of MODELS) {
       // Declining here is a false negative: the passage that answers the question was on the
       // model's desk, and the reader cannot tell that from a library that truly lacks it.
       `${`${s.declined} ${pct(s.declined)}`.padEnd(10)} ` +
-      // rejected: quotes the verifier threw out, which should be zero.
       // invented: sentence ids the model made up, which is the model's error to own.
-      `${`${s.ungrounded} ${pct(s.ungrounded)}`.padEnd(11)} ${String(s.rejected).padEnd(9)} ${s.invented}`,
+      `${`${s.ungrounded} ${pct(s.ungrounded)}`.padEnd(11)} ${s.invented}`,
   );
 }
 if (notes.length) console.log(`\n${notes.join("\n")}`);

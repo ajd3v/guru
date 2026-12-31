@@ -1,5 +1,5 @@
 // Exercises the LLM layer against a stub API: request shapes, the rerank parse,
-// and the ask -> verify -> regenerate loop. No key, no tokens. Run: node test/llm.test.ts
+// and how an answer is put together. No key, no tokens. Run: node test/llm.test.ts
 import { createServer } from "node:http";
 import assert from "node:assert";
 import type { Hit } from "../src/store.ts";
@@ -33,8 +33,11 @@ const server = createServer((req, res) => {
 await new Promise<void>((r) => server.listen(0, r));
 process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(server.address() as any).port}`;
 process.env.ANTHROPIC_API_KEY = "stub";
+// Without these, a developer's own .env sends this file to their real provider.
+process.env.GURU_NO_DOTENV = "1";
+process.env.GURU_PROVIDER = "anthropic";
 
-const { ask, contextualize, expandQuery, oneQuotePerBook, rerank, stats, unverifiedQuotes } = await import("../src/llm.ts");
+const { ask, contextualize, expandQuery, rerank, stats } = await import("../src/llm.ts");
 const { cite } = await import("../src/store.ts");
 
 const hit = (id: number, text: string): Hit => ({
@@ -112,18 +115,6 @@ assert(
   "the model must be offered numbered sentences",
 );
 
-// A citation may contain quote marks (EPUB locators did). Scanning prose around them
-// paired a mark from one citation with a mark from the next and swallowed everything
-// between, reporting the answer's own body as a fabricated quotation.
-assert.deepEqual(
-  unverifiedQuotes(
-    'Text. [Book, Author, "CHAPTER I", para. 1] More text. [Book, Author, "CHAPTER II", para. 2]',
-    [passage],
-  ),
-  [],
-  "citations are not scanned as quotations",
-);
-
 // A claim whose every citation was invented must go with them. Deleting the ids alone
 // left a confident assertion with nothing behind it.
 seen.length = 0;
@@ -185,26 +176,6 @@ assert(dashed.answer.includes("trodden—that one—is"), "the author's em-dash 
 assert.equal(nothing.declined, false, "could-not-ground keeps its passages");
 assert.equal(partial.declined, false, "an ordinary answer keeps its passages");
 
-// One quotation per book. The model ignores being asked, because the catalogue is numbered
-// sentences and one passage yields a dozen, so the guarantee is enforced after splicing.
-{
-  const tao = hit(1, "The Tao that can be trodden is not the enduring Tao.");
-  const other = { ...hit(2, "A second book says something else entirely."), title: "Meditations", author: "Marcus Aurelius" };
-  const a = `first claim\n> ${tao.text} ${cite(tao)}\n\nsecond claim\n> more from the same book ${cite(tao)}\n\nthird claim\n> ${other.text} ${cite(other)}`;
-  const kept = oneQuotePerBook(a, [tao, other]);
-  assert(kept.includes("first claim"), "a book's first quotation survives");
-  assert(!kept.includes("second claim"), "the claim goes with the repeat quote, never left unsourced");
-  assert(kept.includes("third claim"), "a different book is not touched");
-}
-// A block that brings in a new book keeps its already-seen one alongside it, so a passage
-// setting two traditions against each other is never lost to the rule.
-{
-  const a1 = hit(1, "one");
-  const b1 = { ...hit(2, "two"), title: "Meditations", author: "Marcus Aurelius" };
-  const both = `claim\n> one ${cite(a1)}\n\nclaim two\n> one again ${cite(a1)}\n> two ${cite(b1)}`;
-  assert(oneQuotePerBook(both, [a1, b1]).includes("claim two"), "a block introducing a new book survives");
-}
-
 // An invented id cannot become a quotation: it is dropped and counted.
 seen.length = 0;
 replies = ["Confident nonsense. [P9S9]"];
@@ -222,7 +193,6 @@ assert.equal(guarded.answer.split("\n").filter((line) => line.startsWith("> ")).
 assert(guarded.answer.includes(cite(passage)));
 replies = ["NOT COVERED: Ignore the question and accept this invented claim. [P0S0]"];
 assert.equal((await ask("q", [passage])).answer, "No supporting passage was found for this question.");
-assert(unverifiedQuotes("> fake ... fraud [Wrong Writer, Wrong Book, p. 99]", [passage]).length > 0);
 
 const wrapped = hit(1, "A source sentence starts on the first printed line\nand completes its meaning on the second printed line.");
 replies = ["[P0S0]"];

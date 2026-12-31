@@ -26,7 +26,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert";
-import { addBook, askedToday, bookPdf, cite, listBooks, open, recordAsk, search, selectedBook, userLibrary, type Book } from "./store.ts";
+import { addBook, bookPdf, cite, listBooks, open, search, selectedBook, userLibrary, type Book } from "./store.ts";
 import {
   claim,
   countActive,
@@ -36,7 +36,7 @@ import {
   openJobs,
   requeueStale,
 } from "./jobs.ts";
-import { ask as askLlm, contextualize, unverifiedQuotes } from "./llm.ts";
+import { ask as askLlm, contextualize } from "./llm.ts";
 
 import { retrieveQuestion } from "./retrieval.ts";
 
@@ -124,11 +124,10 @@ async function find(query: string, selection?: string) {
 async function ask(query: string, selection?: string) {
   const hits = await retrieve(query, selection);
   if (!hits.length) return console.log("your library doesn't cover this.");
-  const { answer, synopsis, regenerated, dropped } = await askLlm(query, hits);
+  const { answer, synopsis, dropped } = await askLlm(query, hits);
   if (synopsis) console.log(`${synopsis}\n`);
   console.log(answer);
   if (dropped) console.error(`\n(${dropped} claim(s) dropped: quotes could not be verified)`);
-  else if (regenerated) console.error("\n(verifier rejected the first draft; regenerated)");
 }
 
 /**
@@ -226,56 +225,9 @@ async function selfcheck() {
   // Page ranges are built with a hyphen after this runs, so they are untouched by it.
   assert.equal(cite({ ...top, page_start: "12", page_end: "13" } as any), "[Patanjali, Yoga Sutras, p. 12-13]");
 
-  // Gutenberg footnote markers put brackets inside chapter titles. Nested inside the
-  // citation's own brackets they defeated the verifier's citation stripping, so every
-  // correct quote from such a chapter was dropped as fabricated. Both ends are covered:
-  // the locator carries no brackets, and the stripper survives them if one ever does.
+  // Gutenberg footnote markers put brackets inside chapter titles, and the citation has its own.
   const bracketed = cite({ ...top, paginated: 0, page_start: "HEROISM[309], para. 7" } as any);
   assert.equal(bracketed, "[Patanjali, Yoga Sutras, HEROISM309, para. 7]");
-  const emerson = "To this military attitude of the soul we give the name of Heroism.";
-  assert.deepEqual(
-    unverifiedQuotes(`> ${emerson} [Essays, Emerson, HEROISM[309], para. 7]`, [
-      { ...top, text: emerson },
-    ] as any),
-    [],
-    "a quote whose citation contains brackets must still verify",
-  );
-
-  // The inline scanner exists to catch quotations the model writes in its own prose. Run
-  // over the spliced blockquotes too it paired a quotation mark inside one passage with one
-  // inside another and reported the whole answer, blockquote markers and all, as a single
-  // fabricated quote. Sources are full of such marks.
-  const marked = 'He called it a "sovereign" faculty of the mind, and said so plainly.';
-  const alsoMarked = 'The other passage speaks of "common people" and their stumbling.';
-  assert.deepEqual(
-    unverifiedQuotes(`> ${marked}\n\nSome linking prose.\n\n> ${alsoMarked}`, [
-      { ...top, text: marked },
-      { ...top, text: alsoMarked },
-    ] as any),
-    [],
-    "quotation marks inside verbatim passages must not be scanned as inline quotes",
-  );
-
-  // ...but a quotation the model types in its own prose is still caught.
-  assert.deepEqual(
-    unverifiedQuotes('He wrote that "this sentence appears in no book in the library at all".', [
-      { ...top, text: marked },
-    ] as any),
-    ["this sentence appears in no book in the library at all"],
-    "an invented inline quotation must still be reported",
-  );
-
-  // A stray mark in one paragraph must not pair with one in another. An inline quotation sits
-  // inside a sentence, so pairing across paragraphs can only capture the prose between them.
-  assert.deepEqual(
-    unverifiedQuotes(
-      'He called the faculty "sovereign" here.\n\nA later paragraph mentions "vision" again.',
-      [{ ...top, text: marked }] as any,
-    ),
-    [],
-    "quote marks in separate paragraphs must not pair across them",
-  );
-
   // Conceptual query, no shared keywords: the vector half has to carry it.
   const concept = await search(conn, "quieting a restless mind");
   assert(
@@ -285,12 +237,6 @@ async function selfcheck() {
 
   // FTS5 syntax characters must not blow up the query.
   await search(conn, 'what does "yoga" mean AND (why)?');
-
-  // The verifier, offline: a rewrapped real quote passes, an invented one does not.
-  assert.deepEqual(
-    unverifiedQuotes("> Yoga is the stilling\n> of the fluctuations [x]\n\n> Be water. [y]", hits),
-    ["Be water."],
-  );
 
   // A user id reaches the filesystem. These are the shapes that would read or clobber
   // another reader's library, and they must throw rather than be sanitised into something.
@@ -315,16 +261,6 @@ async function selfcheck() {
   assert.equal((conn.prepare("select count(*) n from books").get() as any).n, 1, "book duplicated");
   assert.deepEqual(conn.prepare("select count(*) n from chunks_fts").get(), before, "stale index rows");
   assert.equal((conn.prepare("select count(*) n from chunks_vec").get() as any).n, before.n);
-
-  // The daily allowance. Counted per reader in their own file, so it survives a restart and
-  // travels with an export, and so an uncapped reader cannot outspend their subscription.
-  assert.equal(askedToday(conn), 0);
-  recordAsk(conn);
-  recordAsk(conn);
-  assert.equal(askedToday(conn), 2);
-  // Yesterday's questions must not be charged against today's allowance.
-  conn.prepare("update asks set at = datetime('now','-1 day') where id = 1").run();
-  assert.equal(askedToday(conn), 1);
 
   // The ingest queue. Claiming is the part that matters: two workers racing on the same row
   // would ingest one book twice into one library.

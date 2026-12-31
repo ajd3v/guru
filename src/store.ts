@@ -89,16 +89,7 @@ export function open(path: string) {
   return db;
 }
 
-/**
- * Questions asked since UTC midnight.
- *
- * Usage lives in the reader's own file rather than a shared table so that everything about a
- * person is still one file, which is what makes export and delete a copy and an unlink.
- * The day boundary is UTC, so a reader's allowance resets mid-evening in the Americas.
- */
-export const askedToday = (db: Database.Database) =>
-  (db.prepare("select count(*) n from asks where at >= date('now')").get() as { n: number }).n;
-
+/** When each question was asked. In the reader's own file, so an export or a delete takes it along. */
 export const recordAsk = (db: Database.Database) =>
   db.prepare("insert into asks default values").run();
 

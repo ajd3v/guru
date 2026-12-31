@@ -376,97 +376,6 @@ async function rerankOne(query: string, hits: Hit[], k: number, history?: Turn[]
   return hits.slice(0, k); // a useless rerank must not empty the results
 }
 
-const SYSTEM = `You are a scholar-teacher for the reader's own library. You are warm, direct, and
-never invent a quote.
-
-Answer only from the passages given. If they do not cover the question, say so plainly.
-Support every substantive claim with a verbatim quote from the passages, as a blockquote line
-starting with "> ", immediately followed by its citation in square brackets exactly as given.
-Copy quoted text character for character. If you cannot quote it, do not claim it.
-
-Write each citation as plain text in one pair of square brackets, copied exactly from the
-passage's cite attribute. Never turn a citation into a markdown link or add a URL.`;
-
-/**
- * Whitespace-insensitive, and blind to wrapping quotation marks: models routinely write
- * `> "…"` around a passage they copied faithfully, and those marks are not in the source.
- */
-const flat = (s: string) =>
-  s.replace(/\s+/g, " ").trim().replace(/^["“”'‘’«»]+|["“”'‘’«»]+$/g, "").trim();
-
-/** The brand: a blockquote that is not a substring of a retrieved passage did not come from the library. */
-export function unverifiedQuotes(answer: string, hits: Hit[]) {
-  const corpus = hits.map((h) => flat(h.text));
-
-  // Citations trail the quote and are not part of it. Both [x] and [[x]] appear in the
-  // wild; capturing them made verbatim quotes look fabricated.
-  // Tolerates one level of nesting inside the citation. `cite` no longer emits brackets in a
-  // locator, but a quotation that survives verification is the entire promise of this
-  // product, so this does not depend on that being true of every citation ever written.
-  const stripCite = (q: string) =>
-    q.replace(/\s*\[(?:[^\[\]]|\[[^\[\]]*\])*\]\s*[\s.]*$/, "").trim();
-
-  /**
-   * An elided quote ("A ... B") is honest; verify each side, not the joined string.
-   * The length floor applies only to the fragments of an elided quote, never to a whole
-   * one: applying it to both let any fabrication under fifteen characters through.
-   */
-  const verified = (q: string) => {
-    const parts = q.split(/\s*(?:\.\.\.|…)\s*/).map(flat).filter(Boolean);
-    const checked = parts.length > 1 ? parts.filter((p) => p.length >= 15) : parts;
-    return checked.length > 0 && corpus.some((c) => checked.every((p) => c.includes(p)));
-  };
-
-  const quotes: string[] = [];
-  let open = false;
-  for (const line of answer.split("\n")) {
-    const isQuote = line.trimStart().startsWith(">");
-    if (!isQuote) {
-      open = false;
-      continue;
-    }
-    // Consecutive "> " lines are one quote: checking them separately would let a
-    // fabrication through whenever each fragment happens to appear on its own.
-    const part = stripCite(line.replace(/^\s*>\s?/, ""));
-    quotes[open ? quotes.length - 1 : quotes.length] = open
-      ? `${quotes[quotes.length - 1]} ${part}`
-      : part;
-    open = true;
-  }
-
-  // Inline quotations count too. A model that writes its quotes in prose, in quotation
-  // marks, rather than as blockquote lines would otherwise pass with nothing checked at
-  // all: no blockquotes means no findings means "verified". DeepSeek-V3.2 does exactly
-  // this. The length floor keeps ordinary quoted words (a title, a single term) out of it.
-  // Orientation matters: a character class of quote marks also matches from a CLOSING
-  // curly quote to the next OPENING one, capturing the prose between two quotations and
-  // reporting that as a fabricated quote.
-  // Scan the model's OWN prose only. Blockquote lines are spliced verbatim out of the
-  // passages and are already checked above, and the sources are full of quotation marks ,
-  // Nietzsche's ‘idealist’, James's asides, so including them paired a mark inside one
-  // passage with a mark inside another and swallowed entire answers, blockquote markers and
-  // all, reporting the lot as one fabricated quotation.
-  //
-  // Citations are masked for the same reason, and the pattern tolerates one level of nesting
-  // because a footnote marker in a chapter title puts brackets inside the brackets.
-  // One line at a time, never across them. A quotation the model writes inline sits inside a
-  // sentence; pairing a mark in one paragraph with a mark in another can only ever capture
-  // the prose in between and call it fabricated, which is what it did.
-  for (const line of answer.split("\n")) {
-    if (line.trimStart().startsWith(">")) continue;
-    const prose = line.replace(/\[(?:[^\[\]]|\[[^\[\]]*\])*\]/g, " ");
-    for (const m of prose.matchAll(/“([^”]{40,})”|"([^"]{40,})"/g)) {
-      quotes.push(stripCite(m[1] ?? m[2]));
-    }
-  }
-
-  const seen = new Set<string>();
-  return quotes
-    .map(flat)
-    .filter((q) => q.length > 0 && !seen.has(q) && seen.add(q))
-    .filter((q) => !verified(q));
-}
-
 /**
  * Quote by reference, never by transcription.
  *
@@ -475,9 +384,6 @@ export function unverifiedQuotes(answer: string, hits: Hit[]) {
  * the results away. So the model no longer types quotations at all: it is given numbered
  * source sentences and cites ids, and the exact text is spliced in afterwards. Misquoting
  * stops being something to detect and becomes something that cannot be expressed.
- *
- * The verifier still runs behind this as a backstop. It should never fire; if it does, the
- * splicing is wrong.
  */
 function catalogue(hits: Hit[]) {
   const byId = new Map<string, { text: string; hit: Hit; start: number; end: number }>();
@@ -601,7 +507,7 @@ export async function ask(
   },
 ) {
   const { byId, text } = catalogue(hits);
-  const empty = { passages: [] as { text: string; hit: Hit }[], synopsis: "", regenerated: false, dropped: 0, invented: 0, rejected: 0 };
+  const empty = { passages: [] as { text: string; hit: Hit }[], synopsis: "", dropped: 0, invented: 0 };
   const decline = { ...empty, answer: "No supporting passage was found for this question.", declined: true };
   if (!byId.size) return decline;
   const historyText = conversation(options?.history);
@@ -677,57 +583,7 @@ export async function ask(
     passages: selected,
     answer: selected.length ? blocks.join("\n\n") : "I could not ground an answer in the retrieved passages.",
     declined: false,
-    regenerated: !selected.length,
     dropped: invented,
     invented,
   };
-}
-
-/** Remove the blocks that rest on a quote we could not verify, keep the rest. */
-/**
- * One quotation per book, keeping the first.
- *
- * Asked to do this in the prompt, the model ignored it: a question about death came back with
- * 22 blockquotes, ten of them the same book, because the catalogue is numbered *sentences* and
- * a single passage yields a dozen quotable ones. Every repeat carried the same chunk-level
- * citation, so the answer read as one book being transcribed rather than several being
- * consulted. The instruction stays, because a model that picks its strongest passage writes
- * better prose than this does deleting blocks afterwards, but the guarantee lives here.
- *
- * Blocks, not lines, and for the same reason `dropUnverified` works on blocks: a claim and the
- * quote supporting it are one unit, and removing the quote alone would leave the claim standing
- * unsourced, which is the one thing this program must never ship. A block survives if it quotes
- * any book not yet seen, so a passage that brings a second tradition in is never dropped for
- * mentioning a first one alongside it.
- */
-export function oneQuotePerBook(answer: string, hits: Hit[]) {
-  // Keyed off the citation the splicer actually emitted, rather than parsed out of the string,
-  // so a title containing a comma cannot be mistaken for an author.
-  const bookOf = new Map(hits.map((h) => [cite(h), `${h.author}|${h.title}`]));
-  const seen = new Set<string>();
-  return answer
-    .split(/\n\s*\n/)
-    .filter((block) => {
-      const books = [...block.matchAll(/\[[^\]]*\]/g)]
-        .map((m) => bookOf.get(m[0]))
-        .filter((b): b is string => Boolean(b));
-      if (!books.length) return true; // no quotation in it, so nothing to deduplicate
-      if (books.every((b) => seen.has(b))) return false;
-      for (const b of books) seen.add(b);
-      return true;
-    })
-    .join("\n\n")
-    .trim();
-}
-
-function dropUnverified(answer: string, bad: string[]) {
-  const flatBad = bad.map(flat).filter(Boolean);
-  return answer
-    .split(/\n\s*\n/)
-    .filter((block) => {
-      const f = flat(block);
-      return !flatBad.some((q) => f.includes(q.slice(0, 40)));
-    })
-    .join("\n\n")
-    .trim();
 }
