@@ -481,10 +481,11 @@ const showcase = () => SHOWCASE?.html
 // Link previews need an absolute image URL, and only the deployment knows its own host.
 const ORIGIN = process.env.GURU_CANONICAL_HOST ? `https://${process.env.GURU_CANONICAL_HOST}` : "";
 const OG_IMAGE = existsSync(join(profile.assets, "og.png"));
-const PAGE = (body = "", librarian = true, guest = false, demo = DEMO, meta = "", reader = "", choice?: SourceChoice) => `<!doctype html>
+const PAGE = (body = "", librarian = true, guest = false, demo = DEMO, meta = "", reader = "", choice?: SourceChoice, at: { home?: boolean; title?: string } = {}) => `<!doctype html>
 <html lang="en">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escape(profile.name)}</title>
+<title>${escape(at.title ? `${at.title} | ${profile.name}` : profile.tagline ? `${profile.name}. ${profile.tagline}` : profile.name)}</title>
+${at.home && ORIGIN ? `<link rel="canonical" href="${ORIGIN}/">` : ""}
 <meta name="description" content="${escape(profile.pitch || profile.description)}">
 <meta property="og:type" content="website">
 <meta property="og:title" content="${escape(profile.name)}">
@@ -931,11 +932,11 @@ ${profile.styles ? '<link rel="stylesheet" href="/theme.css">' : ""}
          M 11 33.5 A 23 23 0 1 1 57 33.5 A 23 23 0 1 1 11 33.5 Z"/>
     <circle class="bead" cx="51.5" cy="46.5" r="3"/>
   </svg>`}
-  <h1>${escape(profile.name)}</h1>
+  <h1><a href="/">${escape(profile.name)}</a></h1>
   <!-- Shakkei, borrowed scenery: a garden composes the landscape beyond its wall into its
        own view without ever owning it. This does the same with books. -->
   <p class="tagline">${escape(profile.tagline)}</p>
-  ${guest || demo ? `${profile.pitch ? `<p class="pitch">${escape(profile.pitch)}</p>` : ""}
+  ${at.home && (guest || demo) ? `${profile.pitch ? `<p class="pitch">${escape(profile.pitch)}</p>` : ""}
   <p class="trust" title="The model picks sentences by id. The app copies their wording from the book, and a quotation that fails the check is removed."><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2 6.5 5 9.5 10 3"></polyline></svg>Every quotation checked against its source</p>` : ""}
 </header>
 <main id="main">
@@ -956,7 +957,7 @@ ${profile.styles ? '<link rel="stylesheet" href="/theme.css">' : ""}
     </svg>
   </button>
 </form>
-${guest && SHOWCASE?.suggestions?.length ? `<div class="suggest" role="group" aria-label="Questions to try">${SHOWCASE.suggestions.map((q) => `<button type="button" data-q="${escape(q)}">${escape(q)}</button>`).join("")}</div>` : ""}
+${at.home && guest && SHOWCASE?.suggestions?.length ? `<div class="suggest" role="group" aria-label="Questions to try">${SHOWCASE.suggestions.map((q) => `<button type="button" data-q="${escape(q)}">${escape(q)}</button>`).join("")}</div>` : ""}
 ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
 <p class="note meta" role="status">${escape(meta)}</p>
 <p id="progress" class="visually-hidden" role="status"></p>
@@ -1015,7 +1016,15 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
   // short line rather than by marking the answers live, which would read every one aloud.
   const say = (text) => { document.getElementById("progress").textContent = text; };
   let past = load();
-  for (const p of past) hist.appendChild(entry(p.q, p.html));
+  // Earlier answers belong to the front page. Above a book or a settings page they bury it.
+  const home = location.pathname === "/";
+  if (home) for (const p of past) hist.appendChild(entry(p.q, p.html));
+  // On a phone a new answer starts below the screen, so asking looked as if nothing happened.
+  const show = (cur) => {
+    hist.prepend(cur);
+    if (matchMedia("(pointer: coarse)").matches) form.q.blur(); // puts the keyboard away
+    cur.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
 
   const clear = document.createElement("p");
   clear.innerHTML = '<a href="#" class="note">clear history</a>';
@@ -1026,7 +1035,7 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
     hist.replaceChildren();
     clear.remove();
   };
-  if (past.length) hist.after(clear);
+  if (home && past.length) hist.after(clear);
 
   document.getElementById("out").addEventListener("click", async (ev) => {
     const source = ev.target.closest("button.source");
@@ -1114,7 +1123,7 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
     if (isFind) {
       const cur = entry(q, '<p class="note waiting">searching the shelves</p>');
       say("Searching the shelves.");
-      hist.prepend(cur);
+      show(cur);
       form.q.value = "";
       try {
         const r = await fetch("/find", {
@@ -1138,7 +1147,7 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
 
     const cur = entry(q, '<p class="note waiting">searching your library</p>');
     say("Searching your library.");
-    hist.prepend(cur);
+    show(cur);
     form.q.value = "";
     const waiting = () => cur.querySelector(".waiting");
 
@@ -1248,7 +1257,7 @@ if (process.argv.includes("--selfcheck")) {
   assert.doesNotMatch(PAGE("", true), /<select id="book"/, "no chip without books");
   // The CSP hash comes from the blank page. Every variant must carry byte-identical code or
   // the browser silently drops the script and the ask box falls back to a blind form post.
-  const variants = [PAGE("", true, true), PAGE("", false, false, true), PAGE("x", true, false, false, "meta", "reader", { books: [] })];
+  const variants = [PAGE("", true, true, false, "", "", undefined, { home: true, title: "T" }), PAGE("", true, true), PAGE("", false, false, true), PAGE("x", true, false, false, "meta", "reader", { books: [] })];
   for (const [tag, hash] of [["script", codeHash("script")], ["style", codeHash("style")]]) {
     for (const v of variants) assert.equal(createHash("sha256").update(v.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1] ?? "").digest("base64"), hash, `${tag} must not vary by reader`);
   }
@@ -1277,6 +1286,14 @@ if (process.argv.includes("--selfcheck")) {
   assert.equal(redirectTarget("localhost:8080", "/", "guru.alanj.dev"), undefined, "nor is localhost");
   assert.equal(redirectTarget("[::1]:8080", "/", "guru.alanj.dev"), undefined, "nor is the v6 loopback");
   assert.equal(redirectTarget("10.0.0.4", "/", "guru.alanj.dev"), undefined, "nor anything calling by address");
+  // The front page sells the site. Every other page is about its own subject and says so first.
+  const front = PAGE("", true, true, false, "", "", undefined, { home: true });
+  assert.match(front, /class="trust"/);
+  assert.match(front, /class="suggest"/);
+  const inner = PAGE("", true, true, false, "", "", undefined, { title: "Walden" });
+  assert.doesNotMatch(inner, /class="(trust|pitch|suggest)"/);
+  assert.match(inner, /<title>Walden \| guru<\/title>/);
+  assert.match(inner, /<h1><a href="\/">guru<\/a><\/h1>/, "every page leads home");
   // History renders into its own container above the server-rendered body (the shelf), so
   // past answers stack without displacing it. The body must stay inside #out for the
   // non-JS POST path, which renders the whole answer server-side.
@@ -1498,7 +1515,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
   const librarian = !guest && isLibrarian(user);
   const operator = !guest && isOperator(user);
   const ownerAllowance = "Owner access. Ask requests are unlimited.";
-  const page = (html = "", meta = "", choice?: SourceChoice) => PAGE(html, librarian, guest, DEMO && !operator, meta, user, choice);
+  const page = (html = "", meta = "", choice?: SourceChoice, at = {}) => PAGE(html, librarian, guest, DEMO && !operator, meta, user, choice, at);
 
   // Matched on the path, because shared links arrive with tracking parameters attached.
   if (["GET", "HEAD"].includes(req.method ?? "") && requestPath === "/") {
@@ -1506,7 +1523,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
     const meta = operator ? ownerAllowance : allowanceText(readAllowance(logdb, allowanceBuckets(user, guest, device.id, clientAddress(req), db)[0]));
     const books = listBooks(db);
     db.close();
-    return send(200, page((guest ? showcase() : "") + reading(user) + shelf(user), meta, { books }));
+    return send(200, page((guest ? showcase() : "") + reading(user) + shelf(user), meta, { books }, { home: true }));
   }
   if (req.url === "/privacy" || req.url === "/privacy/export" || req.url === "/privacy/clear") {
     if (guest) return send(403, page("<p>Sign in to manage personal history.</p>"));
@@ -1553,7 +1570,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
     const db = userLibrary(user);
     try {
       const book = sourceBook(db, sourceUrl.searchParams.get("book"), sourceUrl.searchParams.get("revision"));
-      if (sourceUrl.pathname === "/book") return send(200, page(browseBook(db, book, sourceUrl.searchParams), "", { books: listBooks(db), selected: book.id }));
+      if (sourceUrl.pathname === "/book") return send(200, page(browseBook(db, book, sourceUrl.searchParams), "", { books: listBooks(db), selected: book.id }, { title: book.title }));
       if (sourceUrl.pathname === "/source.pdf") return await streamPdf(req, res, db, book);
       if (sourceUrl.pathname === "/reader") {
         if (!book.bytes) return send(404, page("<p>The original PDF is not stored for this edition. Source text is still available from its citation.</p>"));
