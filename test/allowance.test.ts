@@ -30,6 +30,17 @@ assert(reserveAsk(db, [r], next).allowed);
 assert(!reserveAsk(db, [r], next).allowed);
 const untouched = { key: "reader:untouched" };
 assert.equal(refundAsk(db, [untouched], first).remaining, 5, "a refund never adds to a full allowance");
+// Looking at the front page is not using it. Health checks load it all day without a cookie.
+const rows = () => (db.prepare("select count(*) n from ask_allowance").get() as { n: number }).n;
+const before = rows();
+assert.equal(readAllowance(db, { key: "device:visitor" }, first).remaining, 5);
+assert.equal(rows(), before, "reading an allowance stores nothing");
+// Rows that hold no use, and guests gone for a month, are cleared at startup. Readers stay.
+const add = db.prepare("insert into ask_allowance values (?, ?, ?, ?, 0)");
+add.run("device:empty", 0, null, "2026-09-16"); add.run("device:gone", 7, "2026-08-01", "2026-08-10"); add.run("ip:gone", 7, "2026-08-01", "2026-08-10");
+add.run("device:recent", 7, "2026-08-01", "2026-09-10"); add.run("reader:gone", 7, "2026-08-01", "2026-08-10");
+initAllowances(db, first);
+assert.deepEqual((db.prepare("select key from ask_allowance where key like '%:gone' or key in ('device:empty','device:recent') order by key").all() as { key: string }[]).map((r) => r.key), ["device:recent", "reader:gone"]);
 db.exec("create table asks (id integer primary key, at text); insert into asks(at) values ('2026-09-15'),('2026-09-15'),('2026-09-15'),('2026-09-15'),('2026-09-15'),('2026-09-16')");
 const legacy = { key: "reader:legacy", seed: accountSeed(db, first) };
 assert.equal(readAllowance(db, legacy, first).remaining, 4);

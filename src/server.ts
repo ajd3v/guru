@@ -26,7 +26,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { bookPdf, BookSelectionError, cite, libraryPath, listBooks, recordAsk, search, selectedBook, userLibrary, type Hit, type LibraryBook } from "./store.ts";
 import { ask, plainDashes, requestSignal } from "./llm.ts";
-import { accountSeed, allowanceText, initAllowances, readAllowance, reserveAsk, refundAsk, INITIAL_ASKS, DAILY_ASKS, type Bucket } from "./quota.ts";
+import { accountSeed, allowanceText, GUEST_DAYS, initAllowances, keepAllowance, readAllowance, reserveAsk, refundAsk, INITIAL_ASKS, DAILY_ASKS, type Bucket } from "./quota.ts";
 import { retrieveQuestion } from "./retrieval.ts";
 import { bookLink, browseBook, detailsFor, picker, selection } from "./library.ts";
 import { SourceChanged, sourceBook, sourceContext, streamPdf } from "./source.ts";
@@ -376,6 +376,7 @@ logdb.exec("create table if not exists guest_device (id text primary key, n inte
 logdb.exec("create table if not exists kv (k text primary key, v text not null)");
 
 initAllowances(logdb);
+for (const table of ["guest_quota", "guest_device"]) logdb.prepare(`delete from ${table} where coalesce(last_at, first_at) < datetime('now', ?)`).run(`-${GUEST_DAYS} days`);
 function allowanceBuckets(user: string, guest: boolean, device: string, ip: string, library: SqliteDatabase.Database): Bucket[] {
   if (!guest) return [{ key: "reader:" + user, seed: accountSeed(library) }];
   const legacy = (table: string, column: string, key: string, scale = 1): Bucket => {
@@ -1736,7 +1737,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
     // Preserve old usage before removing the library that held its timestamps.
     if (!operator) {
       const library = userLibrary(user);
-      try { readAllowance(logdb, allowanceBuckets(user, false, device.id, ip, library)[0]); }
+      try { keepAllowance(logdb, allowanceBuckets(user, false, device.id, ip, library)[0]); }
       finally { library.close(); }
     }
 

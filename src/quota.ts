@@ -8,20 +8,32 @@ export type Bucket = { key: string; scale?: number; seed?: Partial<Counter> };
 const dayOf = (now: Date) => now.toISOString().slice(0, 10);
 const nextDay = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
 
-export function initAllowances(db: Database.Database) {
+/** How long an idle guest, and the network address they used, is remembered. */
+export const GUEST_DAYS = 30;
+export function initAllowances(db: Database.Database, now = new Date()) {
   db.exec("create table if not exists ask_allowance (key text primary key, used integer not null, trial_ended text, day text not null, daily_used integer not null)");
+  // A guest who comes back after this long starts with as many questions as the day would have
+  // given them, so forgetting them costs nothing.
+  db.prepare("delete from ask_allowance where (key like 'device:%' or key like 'ip:%') and (used = 0 or day < ?)").run(dayOf(new Date(now.getTime() - GUEST_DAYS * 86_400_000)));
 }
+const seeded = (bucket: Bucket, now: Date): Counter => ({ used: bucket.seed?.used ?? 0, trial_ended: bucket.seed?.trial_ended ?? null, day: bucket.seed?.day ?? dayOf(now), daily_used: bucket.seed?.daily_used ?? 0 });
+const stored = (db: Database.Database, bucket: Bucket) =>
+  db.prepare("select used, trial_ended, day, daily_used from ask_allowance where key = ?").get(bucket.key) as Counter | undefined;
 function counter(db: Database.Database, bucket: Bucket, now: Date): Counter {
-  db.prepare("insert or ignore into ask_allowance values (?, ?, ?, ?, ?)").run(bucket.key, bucket.seed?.used ?? 0, bucket.seed?.trial_ended ?? null, bucket.seed?.day ?? dayOf(now), bucket.seed?.daily_used ?? 0);
-  return db.prepare("select used, trial_ended, day, daily_used from ask_allowance where key = ?").get(bucket.key) as Counter;
+  const row = seeded(bucket, now);
+  db.prepare("insert or ignore into ask_allowance values (?, ?, ?, ?, ?)").run(bucket.key, row.used, row.trial_ended, row.day, row.daily_used);
+  return stored(db, bucket)!;
 }
 function state(row: Counter, scale: number, now: Date): Allowance {
   if (row.used < INITIAL_ASKS * scale) return { remaining: INITIAL_ASKS * scale - row.used, phase: "initial", resetAt: nextDay(now) };
   return { remaining: row.trial_ended === dayOf(now) ? 0 : Math.max(0, DAILY_ASKS * scale - (row.day === dayOf(now) ? row.daily_used : 0)), phase: "daily", resetAt: nextDay(now) };
 }
+/** Stores nothing. The front page asks this for every visitor, health checks included. */
 export function readAllowance(db: Database.Database, bucket: Bucket, now = new Date()) {
-  return state(counter(db, bucket, now), bucket.scale ?? 1, now);
+  return state(stored(db, bucket) ?? seeded(bucket, now), bucket.scale ?? 1, now);
 }
+/** Write down usage that so far lives only in the reader's library, before that library goes. */
+export const keepAllowance = (db: Database.Database, bucket: Bucket, now = new Date()) => void counter(db, bucket, now);
 /** Reserve all counters together before starting model work. A refusal spends nothing. */
 export function reserveAsk(db: Database.Database, buckets: Bucket[], now = new Date()) {
   return db.transaction(() => {
