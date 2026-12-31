@@ -17,7 +17,7 @@ starter.pragma("wal_checkpoint(TRUNCATE)");
 starter.close();
 
 const uploads = join(directory, "uploads");
-let mode: "ok" | "fail" | "hang" = "ok";
+let mode: "ok" | "fail" | "hang" | "empty" = "ok";
 let hanging = 0;
 const model = createServer(async (req, res) => {
   let raw = "";
@@ -26,7 +26,7 @@ const model = createServer(async (req, res) => {
   // Only the last call hangs, so the earlier ones prove the request got all the way there.
   const composing = raw.includes("Reader question:");
   if (mode === "hang" && composing) { hanging++; res.on("close", () => hanging--); return; }
-  const content = composing ? "SYNOPSIS: In spring.\n\nWatch for it. [P0S0]" : "0";
+  const content = composing && mode === "empty" ? "" : composing ? "SYNOPSIS: In spring.\n\nWatch for it. [P0S0]" : "0";
   res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content } }] }));
 });
 await new Promise<void>((resolve) => model.listen(0, "127.0.0.1", resolve));
@@ -90,8 +90,14 @@ try {
   const stalled = await ask("text/html", AbortSignal.timeout(TIMEOUT * 2));
   assert.equal(stalled.status, 502);
   assert.deepEqual(spent(), [3, 3], "a stalled answer costs nothing");
+  // A model that spends its tokens thinking replies with nothing. That is a failure, not an answer.
+  mode = "empty";
+  const empty = await ask();
+  assert.equal(empty.status, 502);
+  assert.match(await empty.text(), /not counted/);
+  assert.deepEqual(spent(), [3, 3]);
   const outcomes = (log.prepare("select outcome from log where event = 'ask' order by rowid").all() as { outcome: string | null }[]).map((r) => r.outcome);
-  assert.deepEqual(outcomes, ["answered", "failed", "failed", "left", "answered", "failed"], "the operator can tell a failure from an answer");
+  assert.deepEqual(outcomes, ["answered", "failed", "failed", "left", "answered", "failed", "failed"], "the operator can tell a failure from an answer");
   log.close();
 
   // Only a file over the limit is called too large. A full or missing disk is not the reader's doing.

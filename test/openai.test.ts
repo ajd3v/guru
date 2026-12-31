@@ -113,6 +113,17 @@ assert.equal(await complete({ model: generationModel(), max_tokens: 20, messages
 assert.equal(seen.at(-1).body.model, "evaluation-stub");
 delete process.env.GURU_GEN_MODEL;
 
+// Some models reason by default and spend the whole token limit on it. The setting is sent only
+// when it is set, because endpoints that do not know the field may refuse it.
+assert(!("reasoning_effort" in seen.at(-1).body), "nothing extra is sent by default");
+process.env.GURU_REASONING_EFFORT = "none";
+await expandQuery("what is the way?");
+assert.equal(seen.at(-1).body.reasoning_effort, "none");
+process.env.GURU_REASONING_EFFORT = "";
+await expandQuery("what is the way?");
+assert(!("reasoning_effort" in seen.at(-1).body), "empty means unset");
+delete process.env.GURU_REASONING_EFFORT;
+
 // An empty model override must fall back to the default, not be sent as the model id. Every
 // layer of the deployment writes "" for "unset": compose interpolates `${VAR:-}` whether or
 // not VAR exists, and clearing a field in a control panel stores an empty string rather than

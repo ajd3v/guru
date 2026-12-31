@@ -60,6 +60,7 @@ services:
       - DEEPINFRA_BASE_URL=${DEEPINFRA_BASE_URL}
       - GURU_PIPELINE_MODEL=${GURU_PIPELINE_MODEL:-}
       - GURU_ANSWER_MODEL=${GURU_ANSWER_MODEL:-}
+      - GURU_REASONING_EFFORT=${GURU_REASONING_EFFORT:-}
     volumes:
       - guru-data:/app/data
     healthcheck:
@@ -98,6 +99,7 @@ services:
       - DEEPINFRA_BASE_URL=${DEEPINFRA_BASE_URL}
       - GURU_PIPELINE_MODEL=${GURU_PIPELINE_MODEL:-}
       - GURU_ANSWER_MODEL=${GURU_ANSWER_MODEL:-}
+      - GURU_REASONING_EFFORT=${GURU_REASONING_EFFORT:-}
     volumes:
       - guru-data:/app/data
 

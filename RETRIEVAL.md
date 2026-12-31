@@ -69,7 +69,7 @@ The first runs of the complete Ask path used the 127-book starter library throug
 | V4.1-Flash-1017 | 28/30 | 9/30 | 6/6 | 8.3 |
 | V4-Flash-0731 | 30/30 | 12/30 | 5/6 | 9.7 |
 
-The default stays. One run of 30 questions cannot separate 12 from 10. V4.1-Flash-1214 reasons by default, which used up the token limits and left 16 of its first 18 answers empty. It needs `reasoning_effort` set to `none`, which the engine does not send.
+The default stays. One run of 30 questions cannot separate 12 from 10. V4.1-Flash-1214 reasons by default, which used up the token limits and left 16 of its first 18 answers empty. It needs `GURU_REASONING_EFFORT=none`.
 
 Quoting the one expected passage is a strict test. An answer built from another relevant passage counts as a miss. Readers have not reviewed these answers.
 

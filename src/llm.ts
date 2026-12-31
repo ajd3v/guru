@@ -127,7 +127,10 @@ export function toOpenAiBody(params: CompleteParams) {
     })),
   ];
 
-  return { model: params.model, max_tokens: params.max_tokens, messages };
+  // Read per call and sent only when set, because an endpoint that does not know the field may
+  // refuse the request.
+  const effort = process.env.GURU_REASONING_EFFORT;
+  return { model: params.model, max_tokens: params.max_tokens, messages, ...(effort ? { reasoning_effort: effort } : {}) };
 }
 
 function openAiBase(env = process.env) {
@@ -608,6 +611,9 @@ export async function ask(
     system: `${SELECT_SYSTEM}\nSelect at most ${profile.maxQuotesPerBook || 20} passages from each book.`,
     messages: [{ role: "user", content: `${historyText}${text}\n\nReader question: ${JSON.stringify(query)}` }],
   });
+  // Told apart from a decline and from an ungrounded draft, because it is neither. The usual cause
+  // is a model that reasons by default and runs out of tokens before it starts to write.
+  if (!rawDraft.trim()) throw new Error("the answer model replied with nothing. If it reasons by default, set GURU_REASONING_EFFORT=none");
   // The synopsis is the model's own summary, never a quotation. It is lifted out before the
   // id parsing runs and rendered apart from the passages, in the page's voice, so it can be
   // neither a misquote nor mistaken for one. The "These passages suggest that" opener the
