@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import Database from "better-sqlite3";
-import { initAllowances, readAllowance, refundAsk, reserveAsk, accountSeed } from "../src/quota.ts";
+import { initAllowances, forgetQuestions, readAllowance, refundAsk, reserveAsk, accountSeed } from "../src/quota.ts";
 const db = new Database(":memory:"); initAllowances(db);
 const first = new Date("2026-09-16T23:50:00Z"), next = new Date("2026-09-17T00:00:00Z");
 const a = { key: "reader:a" };
@@ -46,4 +46,9 @@ const legacy = { key: "reader:legacy", seed: accountSeed(db, first) };
 assert.equal(readAllowance(db, legacy, first).remaining, 4);
 for (let i = 0; i < 4; i++) assert(reserveAsk(db, [legacy], first).allowed);
 assert(!reserveAsk(db, [legacy], first).allowed);
+// How long question text is kept is the deployment's choice. Zero keeps it.
+db.exec("create table log (at text, q text, flag text); insert into log values ('2026-05-01 00:00:00', 'old', ''), ('2026-09-10 00:00:00', 'recent', '')");
+const texts = () => (db.prepare("select q from log order by at").all() as { q: string }[]).map((r) => r.q);
+forgetQuestions(db, 0, first); assert.deepEqual(texts(), ["old", "recent"]);
+forgetQuestions(db, 90, first); assert.deepEqual(texts(), ["", "recent"]);
 db.close(); console.log("initial and daily allowance tests ok");

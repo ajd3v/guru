@@ -26,7 +26,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { bookPdf, BookSelectionError, cite, libraryPath, listBooks, recordAsk, search, selectedBook, userLibrary, type Hit, type LibraryBook } from "./store.ts";
 import { ask, plainDashes, requestSignal } from "./llm.ts";
-import { accountSeed, allowanceText, GUEST_DAYS, initAllowances, keepAllowance, readAllowance, reserveAsk, refundAsk, INITIAL_ASKS, DAILY_ASKS, type Bucket } from "./quota.ts";
+import { accountSeed, allowanceText, forgetQuestions, GUEST_DAYS, initAllowances, keepAllowance, readAllowance, reserveAsk, refundAsk, INITIAL_ASKS, DAILY_ASKS, type Bucket } from "./quota.ts";
 import { retrieveQuestion } from "./retrieval.ts";
 import { bookLink, browseBook, detailsFor, picker, selection } from "./library.ts";
 import { SourceChanged, sourceBook, sourceContext, streamPdf } from "./source.ts";
@@ -350,15 +350,16 @@ const logOutcome = (event: { token: string; user: string } | undefined, outcome:
   try { logdb.prepare("update log set outcome = ? where event_key = ? and user = ?").run(outcome, event.token, event.user); } catch {}
 };
 const suspicious = (q: string) => /\b(ignore|disregard|forget)\b.{0,40}\b(instructions?|prompt|rules|above)\b|\bsystem prompt\b|\bjailbreak\b|<\/?(question|system)>/i.test(q) ? "steering" : "";
-const QUESTION_DAYS = 90;
-/** Blank old question text. The event and its time stay, so usage can still be counted. */
-const forgetQuestions = () => {
-  try { logdb.prepare("update log set q = '', flag = '' where q <> '' and at < datetime('now', ?)").run(`-${QUESTION_DAYS} days`); }
+const QUESTION_DAYS = Number(process.env.GURU_QUESTION_DAYS || 90);
+if (!Number.isSafeInteger(QUESTION_DAYS) || QUESTION_DAYS < 0) throw new Error("GURU_QUESTION_DAYS must be a whole number of days, or 0 to keep questions");
+const kept = QUESTION_DAYS ? ` for up to ${QUESTION_DAYS} days` : "";
+const sweepQuestions = () => {
+  try { forgetQuestions(logdb, QUESTION_DAYS); }
   catch (error) { console.error("Old questions were not cleared:", error instanceof Error ? error.message : "unknown error"); }
 };
 logdb.pragma("secure_delete = on"); // Overwrite the text on disk as well.
-forgetQuestions();
-setInterval(forgetQuestions, 24 * 60 * 60 * 1000).unref();
+sweepQuestions();
+setInterval(sweepQuestions, 24 * 60 * 60 * 1000).unref();
 const failures = signInFailures();
 const inflight = new Set<string>();
 
@@ -974,7 +975,7 @@ ${choice?.books.length ? picker(choice.books, choice.compare) : ""}
 <div id="out"><div id="hist"></div>${body}</div>
 </main>
 <footer>
-  <span class="note">${loggingEnabled(reader) ? `Questions are stored for up to ${QUESTION_DAYS} days for operator review.` : "Question logging is off."} Browser history stays on this device.</span>
+  <span class="note">${loggingEnabled(reader) ? `Questions are stored${kept} for operator review.` : "Question logging is off."} Browser history stays on this device.</span>
   ${guest
     ? `<span class="note">You are reading as a guest, with ${INITIAL_ASKS} initial Ask requests, then ${DAILY_ASKS} per day from the following day. Find stays free.</span>`
     : demo ? `<span class="note">A fixed shelf, open to read and search.</span>` : ""}
@@ -1560,7 +1561,7 @@ const handleRequest = async (req: IncomingMessage, res: import("node:http").Serv
       } else return send(400, page("<p>Choose a history setting.</p>"));
     } else if (req.method !== "GET") return send(405, page("<p>Method not allowed.</p>"));
     return send(200, page(`${cleared ? '<p id="history-cleared">Question history cleared.</p>' : ""}<h2>Privacy and history</h2>
-      <p>Question logging is ${loggingEnabled(user) ? "on" : "off"}. When on, the operator can read your questions and source requests for up to ${QUESTION_DAYS} days.</p>
+      <p>Question logging is ${loggingEnabled(user) ? "on" : "off"}. When on, the operator can read your questions and source requests${kept}.</p>
       <form method="post" action="/privacy"><button name="logging" value="${loggingEnabled(user) ? "off" : "on"}">Turn logging ${loggingEnabled(user) ? "off" : "on"}</button></form>
       <p><a href="/privacy/export">Export question history</a></p>
       <form method="post" action="/privacy/clear"><label for="clear-history">Type CLEAR to delete question history</label><input id="clear-history" name="confirm" autocomplete="off"><button>Clear question history</button></form>

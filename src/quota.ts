@@ -76,3 +76,8 @@ export function accountSeed(library: Database.Database, now = new Date()): Parti
 export function allowanceText(value: Allowance) {
   return value.phase === "initial" ? `${value.remaining} of ${INITIAL_ASKS} initial Ask requests left. Then ${DAILY_ASKS} per day.` : `${value.remaining} of ${DAILY_ASKS} Ask requests left today. Resets at 00:00 UTC.`;
 }
+/** Blank question text older than this many days. The event and its time stay, so usage can still be counted. Zero keeps it. */
+export function forgetQuestions(db: Database.Database, days: number, now = new Date()) {
+  if (!days) return;
+  db.prepare("update log set q = '', flag = '' where q <> '' and at < ?").run(new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 19).replace("T", " "));
+}
